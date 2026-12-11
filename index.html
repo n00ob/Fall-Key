@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#11132A">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<title>Fall Key</title>
+<style>
+:root{--bg:#11132A;--panel:#1A1D3B;--ink:#E9EAF6;--mute:#9095BD;--line:#2B2F57;--acc:#2BB3A3;--stage:#0C0E22;color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,sans-serif;display:grid;grid-template-columns:300px 1fr;gap:14px;padding:14px}
+h1{font-size:1.9rem;font-weight:800;margin:0;letter-spacing:-.02em}
+aside{display:flex;flex-direction:column;gap:10px;min-height:0}
+p{margin:0;color:var(--mute);font-size:.9rem}
+input[type=text]{font:inherit;width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+button,.pick{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--acc);color:#fff;font-weight:600;text-align:center;cursor:pointer}
+button:disabled{opacity:.5}
+ul{list-style:none;margin:0;padding:0;overflow:auto;flex:1}
+li{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px}
+li[aria-current=true]{background:var(--panel);box-shadow:inset 4px 0 0 var(--acc)}
+li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+li button{background:none;color:var(--mute);padding:4px 8px}
+main{display:flex;flex-direction:column;gap:10px;min-height:0}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}#title{font-weight:600;flex:1}
+canvas{flex:1;width:100%;min-height:300px;border-radius:14px;background:var(--stage);touch-action:none}
+@media (max-width:720px){body{grid-template-columns:1fr;height:auto}canvas{height:58vh;flex:none}ul{max-height:28vh}}
+</style></head><body>
+<aside>
+<h1>Fall Key</h1>
+<p>In TikTok, tap Share › Save video, then pick it here. Conversion runs on this phone.</p>
+<input type="text" id="name" placeholder="Song name (optional)">
+<label class="pick" id="pickLbl">Choose video or audio<input type="file" id="file" accept="video/*,audio/*" hidden></label>
+<p id="status" aria-live="polite"></p>
+<ul id="list"></ul>
+<p id="empty">Your library is empty. Convert a video to start.</p>
+</aside>
+<main>
+<div class="bar"><span id="title">Pick a song from the library</span>
+<label>Speed <select id="spd"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option></select></label>
+<button id="restart">Restart</button><button id="play">Play</button></div>
+<canvas id="cv"></canvas>
+</main>
+<script type="module">
+import {BasicPitch,noteFramesToTime,addPitchBendsToNoteEvents,outputToNotesPoly} from 'https://esm.sh/@spotify/basic-pitch@1.0.1';
+const MODEL='https://cdn.jsdelivr.net/npm/@spotify/basic-pitch@1.0.1/model/model.json';
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+const $=id=>document.getElementById(id),LS='fallkey-songs';
+let songs=[],cur=null,t0=0,pos=0,playing=false,actx=null,master=null,bp=null;
+try{songs=JSON.parse(localStorage.getItem(LS)||'[]')}catch(e){}
+const save=()=>{try{localStorage.setItem(LS,JSON.stringify(songs))}catch(e){status('Storage is full. Remove a song and try again.')}};
+const status=m=>$('status').textContent=m;
+function render(){const ul=$('list');ul.textContent='';$('empty').hidden=songs.length>0;
+ for(const s of songs){const li=document.createElement('li');li.setAttribute('aria-current',!!cur&&cur.id===s.id);
+  const sp=document.createElement('span');sp.textContent=s.name;const b=document.createElement('button');b.textContent='Remove';
+  b.onclick=e=>{e.stopPropagation();remove(s.id)};li.onclick=()=>pick(s);li.append(sp,b);ul.append(li)}}
+async function convert(file){
+ $('file').disabled=true;
+ try{
+  status('Decoding audio…');
+  const ac=new (window.AudioContext||window.webkitAudioContext)();
+  const buf=await ac.decodeAudioData(await file.arrayBuffer());ac.close();
+  const off=new OfflineAudioContext(1,Math.ceil(buf.duration*22050),22050);
+  const src=off.createBufferSource();src.buffer=buf;src.connect(off.destination);src.start();
+  const mono=await off.startRendering();
+  status('Loading model…');bp=bp||new BasicPitch(MODEL);
+  const fr=[],on=[],ct=[];
+  await bp.evaluateModel(mono,(f,o,c)=>{fr.push(...f);on.push(...o);ct.push(...c)},p=>status('Converting '+Math.round(p*100)+'%'));
+  const ev=noteFramesToTime(addPitchBendsToNoteEvents(ct,outputToNotesPoly(fr,on,0.5,0.3,11)));
+  const notes=ev.map(n=>[n.pitchMidi,+n.startTimeSeconds.toFixed(3),+n.durationSeconds.toFixed(3),+Math.min(1,n.amplitude).toFixed(2)]).sort((a,b)=>a[1]-b[1]);
+  const s={id:'s'+Date.now(),name:$('name').value.trim()||file.name.replace(/\.[^.]+$/,''),added:Date.now(),notes};
+  songs.unshift(s);save();$('name').value='';status('Converted '+notes.length+' notes.');render();pick(s);
+ }catch(e){console.error(e);status('Conversion failed: '+(e.message||e)+'. Try a shorter clip or an audio file.')}
+ finally{$('file').disabled=false}}
+function remove(id){songs=songs.filter(s=>s.id!==id);save();if(cur&&cur.id===id){stop();cur=null;$('title').textContent='Pick a song from the library'}render()}
+function pick(s){stop();cur=s;pos=0;$('title').textContent=s.name;render()}
+$('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)convert(f)};
+const spd=()=>+$('spd').value,now=()=>playing?(performance.now()-t0)/1000*spd():pos;
+function play(){if(!cur)return;actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume();
+ master=actx.createGain();master.gain.value=.25;master.connect(actx.destination);
+ const st=pos,base=actx.currentTime+.05,r=spd();
+ for(const[n,t,d,v]of cur.notes){if(t+d<st)continue;const s=Math.max(0,(t-st)/r)+base,e=s+Math.max(.08,d/r);
+  const o=actx.createOscillator(),g=actx.createGain();o.type='triangle';o.frequency.value=440*Math.pow(2,(n-69)/12);
+  g.gain.setValueAtTime(0,s);g.gain.linearRampToValueAtTime(v*.6,s+.01);g.gain.exponentialRampToValueAtTime(.001,e+.15);
+  o.connect(g).connect(master);o.start(s);o.stop(e+.2)}
+ t0=performance.now()-st/r*1000;playing=true;$('play').textContent='Pause'}
+function stop(){if(playing)pos=now();playing=false;if(master){master.disconnect();master=null}$('play').textContent='Play'}
+$('play').onclick=()=>playing?stop():play();
+$('restart').onclick=()=>{const p=playing;stop();pos=0;if(p)play()};
+$('spd').onchange=()=>{if(playing){stop();play()}};
+const blk=n=>[1,3,6,8,10].includes(n%12),keys={};let wi=0;
+for(let n=21;n<=108;n++){if(blk(n))keys[n]={x:wi-.3,w:.6,b:1};else{keys[n]={x:wi,w:1,b:0};wi++}}
+const cv=$('cv'),cx=cv.getContext('2d');
+function draw(){const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+ if(cv.width!==W*dpr||cv.height!==H*dpr){cv.width=W*dpr;cv.height=H*dpr}
+ cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,W,H);
+ const kw=W/52,kh=Math.min(110,H*.2),fh=H-kh,win=3,t=now(),on=new Set();
+ if(cur){for(const[n,s,d]of cur.notes){if(s>t+win)break;if(s+d<t||!keys[n])continue;
+   const k=keys[n],y1=fh-(s-t)/win*fh,y0=fh-(s+d-t)/win*fh;if(s<=t)on.add(n);
+   cx.fillStyle=`hsl(${(n%12)*30},80%,${k.b?52:64}%)`;cx.fillRect(k.x*kw+1,y0,k.w*kw-2,Math.max(3,y1-y0))}
+  const last=cur.notes.at(-1);if(playing&&last&&t>last[1]+last[2]+1){stop();pos=0}}
+ for(const b of[0,1])for(let n=21;n<=108;n++){const k=keys[n];if(k.b!==b)continue;
+  cx.fillStyle=on.has(n)?`hsl(${(n%12)*30},80%,60%)`:b?'#1D2040':'#F2EEE3';cx.fillRect(k.x*kw+.5,fh,k.w*kw-1,b?kh*.62:kh)}
+ requestAnimationFrame(draw)}
+render();draw();
+</script></body></html>
