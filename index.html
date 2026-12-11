@@ -6,8 +6,6 @@
 <meta name="theme-color" content="#11132A">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
 <title>Fall Key</title>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@2.8.6/dist/tf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@magenta/music@1.23.1/es6/transcription.js"></script>
 <style>
 :root{--bg:#11132A;--panel:#1A1D3B;--ink:#E9EAF6;--mute:#9095BD;--line:#2B2F57;--acc:#2BB3A3;--stage:#0C0E22;color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
@@ -30,7 +28,7 @@ canvas{flex:1;width:100%;min-height:300px;border-radius:14px;background:var(--st
 </style></head><body>
 <aside>
 <h1>Fall Key</h1>
-<p>In TikTok, tap Share › Save video, then pick it here. Conversion runs on this phone.</p>
+<p>In TikTok, tap Share › Save video, then pick it here. Conversion runs on this phone and takes about 1–2 minutes.</p>
 <input type="text" id="name" placeholder="Song name (optional)">
 <label class="pick" id="pickLbl">Choose video or audio<input type="file" id="file" accept="video/*,audio/*" hidden></label>
 <p id="status" aria-live="polite"></p>
@@ -44,7 +42,7 @@ canvas{flex:1;width:100%;min-height:300px;border-radius:14px;background:var(--st
 <canvas id="cv"></canvas>
 </main>
 <script type="module">
-const CKPT='https://storage.googleapis.com/magentadata/js/checkpoints/transcription/onsets_frames_uni';
+import {transcribeFile} from './transkun.js';
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 const $=id=>document.getElementById(id),LS='fallkey-songs';
 let songs=[],cur=null,t0=0,pos=0,playing=false,actx=null,master=null,bp=null;
@@ -58,14 +56,7 @@ function render(){const ul=$('list');ul.textContent='';$('empty').hidden=songs.l
 async function convert(file){
  $('file').disabled=true;
  try{
-  status('Decoding audio…');
-  const ac=new (window.AudioContext||window.webkitAudioContext)();
-  const buf=await ac.decodeAudioData(await file.arrayBuffer());
-  status('Loading piano model…');
-  if(!bp){bp=new transcription.OnsetsAndFrames(CKPT);await bp.initialize()}
-  status('Transcribing piano… this can take a minute');
-  const ns=await bp.transcribeFromAudioBuffer(buf);ac.close();
-  const notes=ns.notes.map(n=>[n.pitch,+n.startTime.toFixed(3),+(n.endTime-n.startTime).toFixed(3),+Math.min(1,(n.velocity||80)/127).toFixed(2)]).sort((a,b)=>a[1]-b[1]);
+  const notes=await transcribeFile(file,status);
   const s={id:'s'+Date.now(),name:$('name').value.trim()||file.name.replace(/\.[^.]+$/,''),added:Date.now(),notes};
   songs.unshift(s);save();$('name').value='';status('Converted '+notes.length+' notes.');render();pick(s);
  }catch(e){console.error(e);status('Conversion failed: '+(e.message||e)+'. Try a shorter clip or an audio file.')}
