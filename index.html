@@ -20,6 +20,16 @@ ul{list-style:none;margin:0;padding:0;overflow:auto;flex:1}
 li{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px}
 li[aria-current=true]{background:var(--panel);box-shadow:inset 4px 0 0 var(--acc)}
 li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#prog{display:none;background:var(--panel);border-radius:12px;padding:12px}
+#prog.on{display:block}
+#bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:8px 0 4px;position:relative}
+#fill{height:100%;width:0;background:var(--acc);border-radius:4px;transition:width .3s}
+#bar.ind #fill{width:35%;position:absolute;animation:slide 1.2s ease-in-out infinite}
+@keyframes slide{0%{left:-35%}100%{left:100%}}
+#plabel{font-weight:600;font-size:.95rem}#pmeta{font-size:.8rem;color:var(--mute);display:flex;justify-content:space-between}
+#err{display:none;background:#4A1D2A;color:#FFD9DF;border:1px solid #B5495F;border-radius:12px;padding:10px 12px;font-size:.9rem;word-break:break-word}
+#err.on{display:block}#err button{background:none;border:1px solid #B5495F;color:inherit;margin-top:8px;padding:4px 10px}
+.pick.busy{opacity:.5;pointer-events:none}
 li button{background:none;color:var(--mute);padding:4px 8px}
 main{display:flex;flex-direction:column;gap:10px;min-height:0}
 .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}#title{font-weight:600;flex:1}
@@ -31,6 +41,8 @@ canvas{flex:1;width:100%;min-height:300px;border-radius:14px;background:var(--st
 <p>In TikTok, tap Share › Save video, then pick it here. Conversion runs on this phone and takes about 1–2 minutes.</p>
 <input type="text" id="name" placeholder="Song name (optional)">
 <label class="pick" id="pickLbl">Choose video or audio<input type="file" id="file" accept="video/*,audio/*" hidden></label>
+<div id="prog" role="status" aria-live="polite"><div id="plabel">Starting…</div><div id="bar" class="ind"><div id="fill"></div></div><div id="pmeta"><span id="ppct"></span><span id="pelap">0:00</span></div></div>
+<div id="err" role="alert"><span id="errmsg"></span><br><button id="errx">Dismiss</button></div>
 <p id="status" aria-live="polite"></p>
 <ul id="list"></ul>
 <p id="empty">Your library is empty. Convert a video to start.</p>
@@ -42,9 +54,17 @@ canvas{flex:1;width:100%;min-height:300px;border-radius:14px;background:var(--st
 <canvas id="cv"></canvas>
 </main>
 <script type="module">
-import {transcribeFile} from './transkun.js';
+const VER='v5';
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 const $=id=>document.getElementById(id),LS='fallkey-songs';
+let tick=null,t0p=0;
+function setProg(m,f){$('plabel').textContent=m;const b=$('bar');if(f==null){b.classList.add('ind');$('fill').style.width='';$('ppct').textContent=''}else{b.classList.remove('ind');$('fill').style.width=Math.round(f*100)+'%';$('ppct').textContent=Math.round(f*100)+'%'}}
+function startProg(){$('err').classList.remove('on');$('prog').classList.add('on');$('pickLbl').classList.add('busy');t0p=Date.now();setProg('Starting…',null);clearInterval(tick);tick=setInterval(()=>{const s=Math.floor((Date.now()-t0p)/1000);$('pelap').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},500)}
+function endProg(){clearInterval(tick);$('prog').classList.remove('on');$('pickLbl').classList.remove('busy')}
+function showErr(m){endProg();$('errmsg').textContent='Conversion failed: '+m;$('err').classList.add('on')}
+$('errx').onclick=()=>$('err').classList.remove('on');
+window.addEventListener('error',e=>showErr(e.message));
+window.addEventListener('unhandledrejection',e=>showErr(e.reason&&e.reason.message||String(e.reason)));
 let songs=[],cur=null,t0=0,pos=0,playing=false,actx=null,master=null,bp=null;
 try{songs=JSON.parse(localStorage.getItem(LS)||'[]')}catch(e){}
 const save=()=>{try{localStorage.setItem(LS,JSON.stringify(songs))}catch(e){status('Storage is full. Remove a song and try again.')}};
@@ -56,10 +76,12 @@ function render(){const ul=$('list');ul.textContent='';$('empty').hidden=songs.l
 async function convert(file){
  $('file').disabled=true;
  try{
-  const notes=await transcribeFile(file,status);
+  startProg();setProg('Loading converter…',null);
+  const {transcribeFile}=await import('./transkun.js?'+VER);
+  const notes=await transcribeFile(file,setProg);
   const s={id:'s'+Date.now(),name:$('name').value.trim()||file.name.replace(/\.[^.]+$/,''),added:Date.now(),notes};
-  songs.unshift(s);save();$('name').value='';status('Converted '+notes.length+' notes.');render();pick(s);
- }catch(e){console.error(e);status('Conversion failed: '+(e.message||e)+'. Try a shorter clip or an audio file.')}
+  songs.unshift(s);save();$('name').value='';endProg();status('Converted '+notes.length+' notes.');render();pick(s);
+ }catch(e){console.error(e);showErr((e.message||e)+'. Try a shorter clip or an audio file.')}
  finally{$('file').disabled=false}}
 function remove(id){songs=songs.filter(s=>s.id!==id);save();if(cur&&cur.id===id){stop();cur=null;$('title').textContent='Pick a song from the library'}render()}
 function pick(s){stop();cur=s;pos=0;$('title').textContent=s.name;render()}
@@ -91,5 +113,5 @@ function draw(){const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight
  for(const b of[0,1])for(let n=21;n<=108;n++){const k=keys[n];if(k.b!==b)continue;
   cx.fillStyle=on.has(n)?`hsl(${(n%12)*30},80%,60%)`:b?'#1D2040':'#F2EEE3';cx.fillRect(k.x*kw+.5,fh,k.w*kw-1,b?kh*.62:kh)}
  requestAnimationFrame(draw)}
-render();draw();
+status('Ready ('+VER+')');render();draw();
 </script></body></html>
