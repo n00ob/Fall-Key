@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#11132A">
@@ -101,7 +101,7 @@ li button.remove{background:none;color:var(--mute);padding:8px}
 </main>
 </section>
 <script type="module">
-const VER='v16';
+const VER='v17';
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 const $=id=>document.getElementById(id),LS='fallkey-songs';
 let tick=null,t0p=0;
@@ -202,6 +202,12 @@ function play(){if(!cur)return;actx=actx||new (window.AudioContext||window.webki
  t0=performance.now()-st/r*1000;playing=true;$('play').textContent='Pause'}
 function stop(){if(playing)pos=now();playing=false;if(master){master.disconnect();master=null}$('play').textContent='Play'}
 $('play').onclick=()=>playing?stop():play();
+$('cv').addEventListener('pointerdown',e=>{if(e.isPrimary)$('cv')._touch={id:e.pointerId,x:e.clientX,y:e.clientY}});
+$('cv').addEventListener('pointerup',e=>{const a=$('cv')._touch;if(!a||a.id!==e.pointerId)return;$('cv')._touch=null;const dy=e.clientY-a.y;
+ if(Math.abs(dy)<12){playing?stop():play();return}
+ const last=cur?.notes.at(-1),duration=last?last[1]+last[2]:0;if(!duration)return;
+ const wasPlaying=playing;stop();pos=Math.max(0,Math.min(duration,pos-dy*duration/Math.max(1,$('cv').clientHeight*2)));if(wasPlaying)play()});
+$('cv').addEventListener('pointercancel',()=>$('cv')._touch=null);
 $('restart').onclick=()=>{const p=playing;stop();pos=0;if(p)play()};
 $('spd').onchange=()=>{if(playing){stop();play()}};
 const noteNames=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
