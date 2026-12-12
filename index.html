@@ -58,7 +58,7 @@ canvas{flex:1;width:100%;min-height:300px;border-radius:14px;background:var(--st
 <canvas id="cv"></canvas>
 </main>
 <script type="module">
-const VER='v7';
+const VER='v8';
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 const $=id=>document.getElementById(id),LS='fallkey-songs';
 let tick=null,t0p=0;
@@ -77,6 +77,13 @@ function render(){const ul=$('list');ul.textContent='';$('empty').hidden=songs.l
  for(const s of songs){const li=document.createElement('li');li.setAttribute('aria-current',!!cur&&cur.id===s.id);
   const sp=document.createElement('span');sp.textContent=s.name;const b=document.createElement('button');b.textContent='Remove';
   b.onclick=e=>{e.stopPropagation();remove(s.id)};li.onclick=()=>pick(s);li.append(sp,b);ul.append(li)}}
+const LAST='fallkey-last';
+const mark=m=>{try{m?localStorage.setItem(LAST,m):localStorage.removeItem(LAST)}catch(e){}};
+function runWorker(samples){return new Promise((res,rej)=>{
+ const w=new Worker('./transkun.js?'+VER,{type:'module',name:'fallkey'}),end=(fn,v)=>{w.terminate();fn(v)};
+ w.onmessage=e=>{const d=e.data;if(d.notes)end(res,d.notes);else if(d.error)end(rej,new Error(d.error));else{setProg(d.m,d.f);mark(d.m)}};
+ w.onerror=e=>{e.preventDefault();end(rej,new Error(e.message||'The background converter could not start'))};
+ w.postMessage(samples,[samples.buffer])})}
 let chosen=null;
 function setChosen(f){chosen=f;$('sel').hidden=$('convert').hidden=!f;
  $('sel').textContent=f?'Selected: '+f.name+' ('+(f.size/1e6).toFixed(1)+' MB)':'';
@@ -87,11 +94,12 @@ async function convert(file){
  try{
   startProg();setProg('Loading converter…',null);$('prog').scrollIntoView({block:'nearest'});
   await new Promise(res=>requestAnimationFrame(()=>setTimeout(res,0)));
-  const {transcribeFile}=await import('./transkun.js?'+VER);
-  const notes=await transcribeFile(file,setProg);
+  const {decodeFile}=await import('./transkun.js?'+VER);
+  setProg('Decoding audio…',null);mark('decoding audio');
+  const notes=await runWorker(await decodeFile(file,44100));mark();
   const s={id:'s'+Date.now(),name:$('name').value.trim()||file.name.replace(/\.[^.]+$/,''),added:Date.now(),notes};
   songs.unshift(s);save();$('name').value='';endProg();setChosen(null);status('Converted '+notes.length+' notes.');render();pick(s);
- }catch(e){console.error(e);status('');showErr((e.message||e)+'. Try a shorter clip or an audio file.')}
+ }catch(e){mark();console.error(e);status('');showErr((e.message||e)+'. Try a shorter clip or an audio file.')}
  finally{btn.disabled=$('file').disabled=false;btn.textContent='Convert'}}
 function remove(id){songs=songs.filter(s=>s.id!==id);save();if(cur&&cur.id===id){stop();cur=null;$('title').textContent='Pick a song from the library'}render()}
 function pick(s){stop();cur=s;pos=0;$('title').textContent=s.name;render()}
@@ -126,5 +134,6 @@ function draw(){const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight
  for(const b of[0,1])for(let n=21;n<=108;n++){const k=keys[n];if(k.b!==b)continue;
   cx.fillStyle=on.has(n)?`hsl(${(n%12)*30},80%,60%)`:b?'#1D2040':'#F2EEE3';cx.fillRect(k.x*kw+.5,fh,k.w*kw-1,b?kh*.62:kh)}
  requestAnimationFrame(draw)}
-status('Ready ('+VER+')');render();draw();
+let last=null;try{last=localStorage.getItem(LAST)}catch(e){}
+status('Ready ('+VER+')'+(last?'. Last conversion stopped at: '+last:''));render();draw();
 </script></body></html>
