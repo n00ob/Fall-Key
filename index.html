@@ -1,10 +1,11 @@
+
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#11132A">
-<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-180.png">
 <title>Fall Key</title>
 <style>
 :root{--bg:#11132A;--panel:#1A1D3B;--ink:#E9EAF6;--mute:#9095BD;--line:#2B2F57;--acc:#2BB3A3;--stage:#0C0E22;color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -59,8 +60,8 @@ canvas{flex:1;width:100%;min-height:300px;border-radius:14px;background:var(--st
 <canvas id="cv"></canvas>
 </main>
 <script type="module">
-const VER='v11';
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+const VER='v12';
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'});
 const $=id=>document.getElementById(id),LS='fallkey-songs';
 let tick=null,t0p=0;
 function setProg(m,f){$('plabel').textContent=m;const b=$('bar');if(f==null){b.classList.add('ind');$('fill').style.width='';$('ppct').textContent=''}else{b.classList.remove('ind');$('fill').style.width=Math.round(f*100)+'%';$('ppct').textContent=Math.round(f*100)+'%'}}
@@ -80,17 +81,44 @@ function render(){const ul=$('list');ul.textContent='';$('empty').hidden=songs.l
   b.onclick=e=>{e.stopPropagation();remove(s.id)};li.onclick=()=>pick(s);li.append(sp,b);ul.append(li)}}
 const LAST='fallkey-last';
 const mark=m=>{try{m?localStorage.setItem(LAST,m):localStorage.removeItem(LAST)}catch(e){}};
-function runWorker(samples,state,checkpoint){return new Promise((res,rej)=>{
- const w=new Worker('./transkun.js?'+VER,{type:'module',name:'fallkey'}),end=(fn,v)=>{w.terminate();fn(v)};
- w.onmessage=e=>{const d=e.data;if(d.notes)end(res,d.notes);else if(d.error)end(rej,new Error(d.error));else if(d.state)checkpoint(d.state);else{setProg(d.m,d.f);mark(d.m)}};
- w.onerror=e=>{e.preventDefault();end(rej,new Error(e.message||'The background converter could not start'))};
- w.postMessage({samples,state})})}
-const PART='fallkey-part';
-async function transcribe(samples){let state=null;
- try{const s=JSON.parse(localStorage.getItem(PART));if(s&&s.len===samples.length)state=s.state}catch(e){}
- const notes=await runWorker(samples,state,s=>{try{localStorage.setItem(PART,JSON.stringify({len:samples.length,state:s}))}catch(e){}});
- try{localStorage.removeItem(PART)}catch(e){}
- return notes}
+
+function runWorker(samples){
+ return new Promise((resolve,reject)=>{
+  const worker=new Worker('./transkun.js?'+VER,{type:'module',name:'fallkey'});
+  const finish=(callback,value)=>{
+   worker.terminate();
+   callback(value);
+  };
+
+  worker.onmessage=event=>{
+   const data=event.data;
+   if(data.notes){
+    finish(resolve,data.notes);
+   }else if(data.error){
+    finish(reject,new Error(data.error));
+   }else{
+    setProg(data.m,data.f);
+    mark(data.m);
+   }
+  };
+
+  worker.onerror=event=>{
+   event.preventDefault();
+   finish(reject,new Error(event.message||'The background converter could not start'));
+  };
+
+  worker.onmessageerror=()=>{
+   finish(reject,new Error('The background converter returned an unreadable message'));
+  };
+
+  worker.postMessage({samples},[samples.buffer]);
+ });
+}
+
+async function transcribe(samples){
+ return await runWorker(samples);
+}
+
 let chosen=null;
 function setChosen(f){chosen=f;$('sel').hidden=$('convert').hidden=!f;
  $('sel').textContent=f?'Selected: '+f.name+' ('+(f.size/1e6).toFixed(1)+' MB)':'';
