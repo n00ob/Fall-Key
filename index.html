@@ -46,7 +46,7 @@ body{display:block;height:100vh;height:100dvh;overflow:hidden;padding:max(12px,e
 .home-heading p,.library-heading p{margin:4px 0 0;color:var(--mute);font-size:.95rem}
 .library-heading h2{margin:0;font-size:1.2rem}
 .import-card{display:flex;flex-direction:column;gap:10px;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:16px}
-.import-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.import-actions{display:grid;grid-template-columns:1fr;gap:10px}
 .import-actions .pick{display:block;min-width:0;position:relative;overflow:hidden}
 .import-actions .pick input[type=file]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .import-card #convert{width:100%;background:var(--acc);color:#071D1D;font-weight:700}
@@ -80,7 +80,6 @@ li button.remove{background:none;color:var(--mute);padding:8px}
 <div class="import-card">
 <input type="text" id="name" placeholder="Song name (optional)">
 <div class="import-actions">
-<label class="pick">Import MIDI<input type="file" id="midi" hidden></label>
 <label class="pick" id="pickLbl"><span id="pickTxt">Choose video or audio</span><input type="file" id="file" accept="video/*,audio/*" aria-label="Choose a video or audio file"></label>
 </div>
 <p id="sel" hidden></p>
@@ -103,7 +102,7 @@ li button.remove{background:none;color:var(--mute);padding:8px}
 </main>
 </section>
 <script type="module">
-const VER='v24';
+const VER='v25';
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 const $=id=>document.getElementById(id),LS='fallkey-songs';
 for(const name of ['gesturestart','gesturechange','gestureend'])document.addEventListener(name,e=>e.preventDefault(),{passive:false});
@@ -163,35 +162,6 @@ function remove(id){songs=songs.filter(s=>s.id!==id);save();if(cur&&cur.id===id)
 function pick(s){stop();if(!cur||cur.id!==s.id)pos=0;cur=s;$('title').textContent=s.name;$('homeView').hidden=true;$('songView').hidden=false;render()}
 function backToLibrary(){stop();$('songView').hidden=true;$('homeView').hidden=false}
 $('back').onclick=backToLibrary;
-function parseMidi(buf){
- const d=new DataView(buf);let p=0;
- const u8=()=>d.getUint8(p++),str=()=>String.fromCharCode(u8(),u8(),u8(),u8()),u32=()=>{const v=d.getUint32(p);p+=4;return v};
- const vl=()=>{let v=0,b;do{b=u8();v=v*128+(b&127)}while(b&128);return v};
- if(str()!=='MThd')throw new Error('That is not a MIDI file');
- const hl=u32(),tracks=d.getUint16(p+2),div=d.getUint16(p+4);p+=hl;
- if(div&0x8000)throw new Error('This MIDI timing format is not supported');
- const ev=[];
- for(let i=0;i<tracks&&p<d.byteLength;i++){
-  const id=str(),len=u32(),end=p+len;let tick=0,run=0;
-  while(id==='MTrk'&&p<end){
-   tick+=vl();let c=d.getUint8(p);if(c&128)p++;else c=run;
-   if(c===0xFF){const type=u8(),n=vl();if(type===0x51)ev.push({tick,k:0,us:d.getUint8(p)*65536+d.getUint16(p+1)});p+=n}
-   else if(c===0xF0||c===0xF7){const n=vl();p+=n}
-   else{run=c;const hi=c&0xF0,a=u8(),b=hi===0xC0||hi===0xD0?0:u8();
-    if((hi===0x90||hi===0x80)&&(c&15)!==9)ev.push({tick,k:hi===0x90&&b?2:1,n:a,v:b})}}
-  p=end}
- ev.sort((a,b)=>a.tick-b.tick||a.k-b.k);
- let us=500000,last=0,sec=0;const open={},notes=[];
- for(const e of ev){sec+=(e.tick-last)*us/div/1e6;last=e.tick;
-  if(e.k===0)us=e.us;
-  else if(e.k===2)(open[e.n]||=[]).push([sec,e.v]);
-  else{const o=open[e.n]?.shift();if(o)notes.push([e.n,+o[0].toFixed(3),+(sec-o[0]).toFixed(3),+(o[1]/127).toFixed(2)])}}
- return notes.sort((a,b)=>a[1]-b[1])}
-$('midi').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
- try{const notes=parseMidi(await f.arrayBuffer());if(!notes.length)throw new Error('No notes found in that file');
-  const s={id:'s'+Date.now(),name:$('name').value.trim()||f.name.replace(/\.[^.]+$/,''),added:Date.now(),notes};
-  songs.unshift(s);save();$('name').value='';status('Imported '+notes.length+' notes.');render();pick(s)}
- catch(x){status('Import failed: '+(x.message||x))}};
 function acceptSelectedFile(){const f=$('file').files&&$('file').files[0];if(!f||f===chosen)return;$('err').classList.remove('on');setChosen(f);status('Selected '+f.name+'. Tap Convert to start.')}
 $('file').onclick=()=>status('Waiting for your file. iPhone can take a while to prepare a video.');
 $('file').addEventListener('input',acceptSelectedFile);
@@ -235,7 +205,7 @@ function draw(){const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight
    const k=keys[n],y1=fh-(s-t)/win*fh,y0=fh-(s+d-t)/win*fh;if(s<=t)on.add(n);
    const barW=Math.max(4,(k.w*kw-2)*0.82),barH=Math.max(14,y1-y0),barX=(k.x+k.w/2)*kw-barW/2;
    cx.fillStyle=noteColor(n);cx.fillRect(barX,y0,barW,barH);
-   cx.fillStyle='#fff';cx.font=`700 ${Math.max(8,Math.min(11,kw*.58))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='middle';cx.fillText(noteNames[n%12],barX+barW/2,y0+barH/2,Math.max(10,barW+4))}}
+   cx.fillStyle='#fff';cx.font=`700 ${Math.max(8,Math.min(11,kw*.58))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='middle';cx.fillText(noteNames[n%12],barX+barW/2,y0+barH/2,Math.max(10,barW+4))}
   const last=cur.notes.at(-1);if(playing&&last&&t>last[1]+last[2]+1){stop();pos=0}}
  for(const b of[0,1])for(let n=21;n<=108;n++){const k=keys[n];if(k.b!==b)continue;
   const active=on.has(n),keyH=b?kh*.62:kh,keyW=b?kw*.52:kw-2.4,keyX=k.x*kw+(k.w*kw-keyW)/2;
