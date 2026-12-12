@@ -82,7 +82,7 @@ li button.remove{background:none;color:var(--mute);padding:8px}
 <label class="file-label" for="file">Choose video or audio</label>
 <input type="file" id="file" accept="video/*,audio/*" aria-label="Choose a video or audio file">
 <p id="sel" hidden></p>
-<button id="convert" type="button" disabled>Convert</button>
+<button id="convert" type="button">Convert</button>
 <div id="prog" role="status" aria-live="polite"><div id="plabel">Starting…</div><div id="bar" class="ind"><div id="fill"></div></div><div id="pmeta"><span id="ppct"></span><span id="pelap">0:00</span></div></div>
 <div id="err" role="alert"><span id="errmsg"></span><br><button id="errx">Dismiss</button></div>
 <p id="status" aria-live="polite"></p>
@@ -101,7 +101,7 @@ li button.remove{background:none;color:var(--mute);padding:8px}
 </main>
 </section>
 <script type="module">
-const VER='v21';
+const VER='v22';
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 const $=id=>document.getElementById(id),LS='fallkey-songs';
 for(const name of ['gesturestart','gesturechange','gestureend'])document.addEventListener(name,e=>e.preventDefault(),{passive:false});
@@ -138,7 +138,7 @@ async function transcribe(samples){let state=null;
   state=result.state;try{localStorage.setItem(PART,JSON.stringify({len:samples.length,state}))}catch(e){}}
  }
 let chosen=null;
-function setChosen(f){chosen=f;$('sel').hidden=!f;$('convert').disabled=!f;$('convert').textContent='Convert';
+function setChosen(f){chosen=f;$('sel').hidden=!f;$('convert').disabled=false;$('convert').textContent='Convert';
  $('sel').textContent=f?'Selected: '+f.name+' ('+(f.size/1e6).toFixed(1)+' MB)':'';
  if(!f)$('file').value=''}
 async function convert(file){
@@ -155,14 +155,18 @@ async function convert(file){
   const s={id:'s'+Date.now(),name:$('name').value.trim()||file.name.replace(/\.[^.]+$/,''),added:Date.now(),notes};
   songs.unshift(s);save();$('name').value='';endProg();setChosen(null);status('Converted '+notes.length+' notes.');render();pick(s);
  }catch(e){mark();console.error(e);status('');showErr((e.message||e)+'. Try a shorter clip or an audio file.')}
- finally{lock?.release().catch(()=>{});$('file').disabled=false;btn.disabled=!chosen;btn.textContent='Convert'}}
+ finally{lock?.release().catch(()=>{});$('file').disabled=false;btn.disabled=false;btn.textContent='Convert'}}
 function remove(id){songs=songs.filter(s=>s.id!==id);save();if(cur&&cur.id===id){stop();cur=null;$('title').textContent='Pick a song from the library'}render()}
 function pick(s){stop();if(!cur||cur.id!==s.id)pos=0;cur=s;$('title').textContent=s.name;$('homeView').hidden=true;$('songView').hidden=false;render()}
 function backToLibrary(){stop();$('songView').hidden=true;$('homeView').hidden=false}
 $('back').onclick=backToLibrary;
-$('file').onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;$('err').classList.remove('on');setChosen(f);status('Selected '+f.name+'. Tap Convert to start.')};
+function acceptSelectedFile(){const f=$('file').files&&$('file').files[0];if(!f||f===chosen)return;$('err').classList.remove('on');setChosen(f);status('Selected '+f.name+'. Tap Convert to start.')}
+$('file').addEventListener('input',acceptSelectedFile);
+$('file').addEventListener('change',acceptSelectedFile);
+window.addEventListener('focus',()=>setTimeout(acceptSelectedFile,100));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(acceptSelectedFile,100)});
 $('file').addEventListener('cancel',()=>status(chosen?'Tap Convert to start.':''));
-$('convert').onclick=()=>chosen&&convert(chosen);
+$('convert').onclick=()=>{const f=chosen||$('file').files?.[0];if(!f){$('file').click();return}if(!chosen)setChosen(f);convert(f)};
 const spd=()=>+$('spd').value,now=()=>playing?(performance.now()-t0)/1000*spd():pos;
 function play(){if(!cur)return;actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume();
  master=actx.createGain();master.gain.value=.25;master.connect(actx.destination);
