@@ -96,14 +96,16 @@ li button.remove{background:none;color:var(--mute);padding:8px}
 <div class="player-top"><button id="back" type="button">‹ Songs</button><span id="title"></span></div>
 <div class="bar"><label>Speed <select id="spd"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option></select></label>
 <button id="restart">Restart</button><button id="play">Play</button></div>
-<p class="note-guide"><span class="rotate-hint">Rotate your phone sideways for a wider piano. </span>Key names: C/B#, C#, D, D#, E, F/E#, F#, G, G#, A, A#, B.</p>
-<canvas id="cv"></canvas>
+<p class="note-guide"><span class="rotate-hint">Rotate your phone sideways for a wider piano. </span>Key names: C/B#, C#, D, D#, E, F/E#, F#, G, G#, A, A#, B.<br>Tap to play/pause; swipe up to go forward, down to rewind.</p>
+<canvas id="cv" aria-label="Piano roll. Tap to play or pause; swipe up to seek forward or down to rewind."></canvas>
 </main>
 </section>
 <script type="module">
-const VER='v17';
+const VER='v18';
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 const $=id=>document.getElementById(id),LS='fallkey-songs';
+for(const name of ['gesturestart','gesturechange','gestureend'])document.addEventListener(name,e=>e.preventDefault(),{passive:false});
+document.addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
 let tick=null,t0p=0;
 function setProg(m,f){$('plabel').textContent=m;const b=$('bar');if(f==null){b.classList.add('ind');$('fill').style.width='';$('ppct').textContent=''}else{b.classList.remove('ind');$('fill').style.width=Math.round(f*100)+'%';$('ppct').textContent=Math.round(f*100)+'%'}}
 function startProg(){$('err').classList.remove('on');$('prog').classList.add('on');$('pickLbl').classList.add('busy');t0p=Date.now();setProg('Starting…',null);clearInterval(tick);tick=setInterval(()=>{const s=Math.floor((Date.now()-t0p)/1000);$('pelap').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},500)}
@@ -202,12 +204,15 @@ function play(){if(!cur)return;actx=actx||new (window.AudioContext||window.webki
  t0=performance.now()-st/r*1000;playing=true;$('play').textContent='Pause'}
 function stop(){if(playing)pos=now();playing=false;if(master){master.disconnect();master=null}$('play').textContent='Play'}
 $('play').onclick=()=>playing?stop():play();
-$('cv').addEventListener('pointerdown',e=>{if(e.isPrimary)$('cv')._touch={id:e.pointerId,x:e.clientX,y:e.clientY}});
-$('cv').addEventListener('pointerup',e=>{const a=$('cv')._touch;if(!a||a.id!==e.pointerId)return;$('cv')._touch=null;const dy=e.clientY-a.y;
- if(Math.abs(dy)<12){playing?stop():play();return}
- const last=cur?.notes.at(-1),duration=last?last[1]+last[2]:0;if(!duration)return;
- const wasPlaying=playing;stop();pos=Math.max(0,Math.min(duration,pos-dy*duration/Math.max(1,$('cv').clientHeight*2)));if(wasPlaying)play()});
-$('cv').addEventListener('pointercancel',()=>$('cv')._touch=null);
+const pianoCanvas=$('cv');
+pianoCanvas.addEventListener('pointerdown',e=>{if(!e.isPrimary||!cur)return;pianoCanvas._touch={id:e.pointerId,x:e.clientX,y:e.clientY};pianoCanvas.setPointerCapture(e.pointerId)});
+pianoCanvas.addEventListener('pointerup',e=>{const a=pianoCanvas._touch;if(!a||a.id!==e.pointerId)return;pianoCanvas._touch=null;const dx=e.clientX-a.x,dy=e.clientY-a.y;
+ if(Math.abs(dx)<20&&Math.abs(dy)<20){playing?stop():play();return}
+ if(Math.abs(dy)<Math.abs(dx))return;
+ let duration=0;for(const note of cur.notes)duration=Math.max(duration,note[1]+note[2]);if(!duration)return;
+ const wasPlaying=playing,at=playing?now():pos;if(wasPlaying)stop();pos=Math.max(0,Math.min(duration,at-dy*.08));if(wasPlaying)play()});
+pianoCanvas.addEventListener('pointercancel',()=>pianoCanvas._touch=null);
+pianoCanvas.addEventListener('lostpointercapture',()=>pianoCanvas._touch=null);
 $('restart').onclick=()=>{const p=playing;stop();pos=0;if(p)play()};
 $('spd').onchange=()=>{if(playing){stop();play()}};
 const noteNames=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
