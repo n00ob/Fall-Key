@@ -4,7 +4,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#11132A">
-<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-180.png">
 <title>Fall Key</title>
 <style>
 :root{--bg:#11132A;--panel:#1A1D3B;--ink:#E9EAF6;--mute:#9095BD;--line:#2B2F57;--acc:#2BB3A3;--stage:#0C0E22;color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -37,29 +37,66 @@ main{display:flex;flex-direction:column;gap:10px;min-height:0}
 .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}#title{font-weight:600;flex:1}
 canvas{flex:1;width:100%;min-height:300px;border-radius:14px;background:var(--stage);touch-action:none}
 @media (max-width:720px){body{grid-template-columns:1fr;height:auto}canvas{height:58vh;flex:none}ul{max-height:28vh}}
+:root{padding:0}
+body{display:block;height:100vh;height:100dvh;overflow:hidden;padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
+.view[hidden]{display:none!important}
+.home-view{height:100%;max-width:760px;margin:0 auto}
+.home-view aside{height:100%;display:flex;flex-direction:column;gap:14px;min-height:0;overflow:hidden}
+.home-heading h1{font-size:2rem;font-weight:800;margin:0;letter-spacing:-.02em}
+.home-heading p,.library-heading p{margin:4px 0 0;color:var(--mute);font-size:.95rem}
+.library-heading h2{margin:0;font-size:1.2rem}
+.import-card{display:flex;flex-direction:column;gap:10px;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:16px}
+.import-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.import-actions .pick{display:block;min-width:0}
+.home-view #name{background:#11132A;padding:11px 12px}
+#list{list-style:none;margin:0;padding:0;overflow:auto;flex:1;min-height:0;max-height:none}
+li{margin:0 0 8px;padding:6px;border:1px solid var(--line);border-radius:12px;background:#151832}
+li[aria-current=true]{box-shadow:inset 4px 0 0 var(--acc)}
+.song-open{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:1;min-width:0;background:none;color:var(--ink);text-align:left}
+.song-open span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.song-open span:last-child{flex:none;color:var(--acc);font-size:.85rem}
+li button.remove{background:none;color:var(--mute);padding:8px}
+#status{min-height:1.2em}
+.player-view{height:100%;max-width:1200px;margin:0 auto}
+.player-view main{height:100%;display:flex;flex-direction:column;gap:12px;min-height:0}
+.player-top{display:flex;align-items:center;gap:12px;min-height:48px}
+#back{flex:none;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
+#title{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1.35rem;font-weight:700}
+.player-view .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.player-view .bar label{display:flex;align-items:center;gap:8px;color:var(--mute)}
+.player-view .bar select{font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:#11132A;color:var(--ink)}
+.player-view canvas{display:block;flex:1;width:100%;height:auto;min-height:0;border-radius:14px;background:var(--stage);touch-action:none}
+@media(max-width:520px){.home-view aside{gap:12px}.import-card{padding:12px}.player-view main{gap:9px}.player-top{gap:8px}#back{padding:9px 10px}#title{font-size:1.1rem}.player-view .bar{gap:8px;padding:9px}.player-view .bar button{padding:9px 11px}}
 </style></head><body>
+<section id="homeView" class="view home-view">
 <aside>
-<h1>Fall Key</h1>
-<p>In TikTok, tap Share › Save video, then pick it here. Conversion runs on this phone and takes about 1–2 minutes.</p>
+<header class="home-heading"><h1>Fall Key</h1><p>Turn a piano clip into a song you can play.</p></header>
+<div class="import-card">
 <input type="text" id="name" placeholder="Song name (optional)">
+<div class="import-actions">
 <label class="pick">Import MIDI<input type="file" id="midi" hidden></label>
 <label class="pick" id="pickLbl"><span id="pickTxt">Choose video or audio</span><input type="file" id="file" accept="video/*,audio/*" hidden></label>
+</div>
 <p id="sel" hidden></p>
 <button id="convert" hidden>Convert</button>
 <div id="prog" role="status" aria-live="polite"><div id="plabel">Starting…</div><div id="bar" class="ind"><div id="fill"></div></div><div id="pmeta"><span id="ppct"></span><span id="pelap">0:00</span></div></div>
 <div id="err" role="alert"><span id="errmsg"></span><br><button id="errx">Dismiss</button></div>
 <p id="status" aria-live="polite"></p>
+</div>
+<div class="library-heading"><h2>Your songs</h2><p id="empty">Your library is empty. Convert a video to start.</p></div>
 <ul id="list"></ul>
-<p id="empty">Your library is empty. Convert a video to start.</p>
 </aside>
+</section>
+<section id="songView" class="view player-view" hidden>
 <main>
-<div class="bar"><span id="title">Pick a song from the library</span>
-<label>Speed <select id="spd"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option></select></label>
+<div class="player-top"><button id="back" type="button">‹ Songs</button><span id="title"></span></div>
+<div class="bar"><label>Speed <select id="spd"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option></select></label>
 <button id="restart">Restart</button><button id="play">Play</button></div>
 <canvas id="cv"></canvas>
 </main>
+</section>
 <script type="module">
-const VER='v13';
+const VER='v14';
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 const $=id=>document.getElementById(id),LS='fallkey-songs';
 let tick=null,t0p=0;
@@ -76,8 +113,9 @@ const save=()=>{try{localStorage.setItem(LS,JSON.stringify(songs))}catch(e){stat
 const status=m=>$('status').textContent=m;
 function render(){const ul=$('list');ul.textContent='';$('empty').hidden=songs.length>0;
  for(const s of songs){const li=document.createElement('li');li.setAttribute('aria-current',!!cur&&cur.id===s.id);
-  const sp=document.createElement('span');sp.textContent=s.name;const b=document.createElement('button');b.textContent='Remove';
-  b.onclick=e=>{e.stopPropagation();remove(s.id)};li.onclick=()=>pick(s);li.append(sp,b);ul.append(li)}}
+  const open=document.createElement('button');open.type='button';open.className='song-open';open.setAttribute('aria-label','Open '+s.name);open.onclick=()=>pick(s);
+  const sp=document.createElement('span');sp.textContent=s.name;const action=document.createElement('span');action.textContent='Open ›';open.append(sp,action);
+  const b=document.createElement('button');b.type='button';b.className='remove';b.textContent='Remove';b.onclick=e=>{e.stopPropagation();remove(s.id)};li.append(open,b);ul.append(li)}}
 const LAST='fallkey-last';
 const mark=m=>{try{m?localStorage.setItem(LAST,m):localStorage.removeItem(LAST)}catch(e){}};
 function runWorker(samples,state){return new Promise((res,rej)=>{
@@ -112,7 +150,9 @@ async function convert(file){
  }catch(e){mark();console.error(e);status('');showErr((e.message||e)+'. Try a shorter clip or an audio file.')}
  finally{lock?.release().catch(()=>{});btn.disabled=$('file').disabled=false;btn.textContent='Convert'}}
 function remove(id){songs=songs.filter(s=>s.id!==id);save();if(cur&&cur.id===id){stop();cur=null;$('title').textContent='Pick a song from the library'}render()}
-function pick(s){stop();cur=s;pos=0;$('title').textContent=s.name;render()}
+function pick(s){stop();if(!cur||cur.id!==s.id)pos=0;cur=s;$('title').textContent=s.name;$('homeView').hidden=true;$('songView').hidden=false;render()}
+function backToLibrary(){stop();$('songView').hidden=true;$('homeView').hidden=false}
+$('back').onclick=backToLibrary;
 function parseMidi(buf){
  const d=new DataView(buf);let p=0;
  const u8=()=>d.getUint8(p++),str=()=>String.fromCharCode(u8(),u8(),u8(),u8()),u32=()=>{const v=d.getUint32(p);p+=4;return v};
