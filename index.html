@@ -101,7 +101,7 @@ li button.remove{background:none;color:var(--mute);padding:8px}
 </main>
 </section>
 <script type="module">
-const VER='v15';
+const VER='v16';
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 const $=id=>document.getElementById(id),LS='fallkey-songs';
 let tick=null,t0p=0;
@@ -205,6 +205,7 @@ $('play').onclick=()=>playing?stop():play();
 $('restart').onclick=()=>{const p=playing;stop();pos=0;if(p)play()};
 $('spd').onchange=()=>{if(playing){stop();play()}};
 const noteNames=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const noteColor=n=>blk(n)?'#755FAD':'#2C887F',activeKeyColor=n=>blk(n)?'#A48BE8':'#59C7B6';
 const blk=n=>[1,3,6,8,10].includes(n%12),keys={};let wi=0;
 for(let n=21;n<=108;n++){if(blk(n))keys[n]={x:wi-.3,w:.6,b:1};else{keys[n]={x:wi,w:1,b:0};wi++}}
 const cv=$('cv'),cx=cv.getContext('2d');
@@ -214,12 +215,14 @@ function draw(){const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight
  const wide=matchMedia('(orientation: landscape)').matches,kw=W/52,kh=Math.min(wide?150:110,H*(wide?0.34:0.2)),fh=H-kh,win=3,t=now(),on=new Set();
  if(cur){for(const[n,s,d]of cur.notes){if(s>t+win)break;if(s+d<t||!keys[n])continue;
    const k=keys[n],y1=fh-(s-t)/win*fh,y0=fh-(s+d-t)/win*fh;if(s<=t)on.add(n);
-   cx.fillStyle=`hsl(${(n%12)*30},80%,${k.b?52:64}%)`;cx.fillRect(k.x*kw+1,y0,k.w*kw-2,Math.max(3,y1-y0));
-   if(y1-y0>=16&&(k.w*kw>=13||k.b&&k.w*kw>=9)){cx.fillStyle='#11132A';cx.font=`600 ${Math.max(7,Math.min(11,kw*.55))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='middle';cx.fillText(noteNames[n%12],k.x*kw+k.w*kw/2,(y0+y1)/2,k.w*kw-2)}}
+   const barW=Math.max(4,(k.w*kw-2)*0.82),barH=Math.max(14,y1-y0),barX=(k.x+k.w/2)*kw-barW/2;
+   cx.fillStyle=noteColor(n);cx.fillRect(barX,y0,barW,barH);
+   cx.fillStyle='#fff';cx.font=`700 ${Math.max(8,Math.min(11,kw*.58))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='middle';cx.fillText(noteNames[n%12],barX+barW/2,y0+barH/2,Math.max(10,barW+4))}}
   const last=cur.notes.at(-1);if(playing&&last&&t>last[1]+last[2]+1){stop();pos=0}}
  for(const b of[0,1])for(let n=21;n<=108;n++){const k=keys[n];if(k.b!==b)continue;
-  const active=on.has(n),keyH=b?kh*.62:kh;cx.fillStyle=active?`hsl(${(n%12)*30},80%,60%)`:b?'#1D2040':'#F2EEE3';cx.fillRect(k.x*kw+.5,fh,k.w*kw-1,keyH);
-  cx.fillStyle=active?'#fff':b?'#E9EAF6':'#11132A';cx.font=`600 ${Math.max(7,Math.min(b?9:12,kw*(b?0.48:0.68)))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='bottom';cx.fillText(noteNames[n%12],k.x*kw+k.w*kw/2,fh+keyH-5,Math.max(5,k.w*kw-2))}
+  const active=on.has(n),keyH=b?kh*.62:kh,keyW=b?kw*.52:kw-2.4,keyX=k.x*kw+(k.w*kw-keyW)/2;
+  cx.fillStyle=active?activeKeyColor(n):b?'#1D2040':'#F2EEE3';cx.fillRect(keyX,fh,keyW,keyH);
+  cx.fillStyle=active?'#11132A':b?'#F4F0FF':'#11132A';cx.font=`700 ${Math.max(8,Math.min(b?11:14,kw*(b ? 0.62 : 0.86)))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='bottom';cx.fillText(noteNames[n%12],keyX+keyW/2,fh+keyH-2,Math.max(b?10:keyW-1,keyW-1))}
  requestAnimationFrame(draw)}
 let last=null;try{last=localStorage.getItem(LAST)}catch(e){}
 status('Ready ('+VER+')'+(last?'. Last conversion stopped at: '+last+'. Convert the same video to resume.':''));render();draw();
