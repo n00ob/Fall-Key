@@ -21,7 +21,7 @@ li{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px}
 li[aria-current=true]{background:var(--panel);box-shadow:inset 4px 0 0 var(--acc)}
 li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #prog{display:none;background:var(--panel);border-radius:12px;padding:12px}
-#prog.on{display:block}
+#prog.on{display:block;flex:none}
 #bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:8px 0 4px;position:relative}
 #fill{height:100%;width:0;background:var(--acc);border-radius:4px;transition:width .3s}
 #bar.ind #fill{width:35%;position:absolute;animation:slide 1.2s ease-in-out infinite}
@@ -45,9 +45,9 @@ body{display:block;height:100vh;height:100dvh;overflow:hidden;padding:max(12px,e
 .home-heading h1{font-size:2rem;font-weight:800;margin:0;letter-spacing:-.02em}
 .home-heading p,.library-heading p{margin:4px 0 0;color:var(--mute);font-size:.95rem}
 .library-heading h2{margin:0;font-size:1.2rem}
-.import-card{display:flex;flex-direction:column;gap:10px;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:16px}
-.import-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.import-actions .pick{display:block;min-width:0}
+.import-card{display:flex;flex-direction:column;gap:10px;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:16px;flex:none}
+.import-card .pick{display:block;text-align:center}
+.import-card #convert{width:100%;background:var(--acc);color:#071D1D;font-weight:700}
 .home-view #name{background:#11132A;padding:11px 12px}
 #list{list-style:none;margin:0;padding:0;overflow:auto;flex:1;min-height:0;max-height:none}
 li{margin:0 0 8px;padding:6px;border:1px solid var(--line);border-radius:12px;background:#151832}
@@ -77,12 +77,9 @@ li button.remove{background:none;color:var(--mute);padding:8px}
 <header class="home-heading"><h1>Fall Key</h1><p>Turn a piano clip into a song you can play.</p></header>
 <div class="import-card">
 <input type="text" id="name" placeholder="Song name (optional)">
-<div class="import-actions">
-<label class="pick">Import MIDI<input type="file" id="midi" hidden></label>
 <label class="pick" id="pickLbl"><span id="pickTxt">Choose video or audio</span><input type="file" id="file" accept="video/*,audio/*" hidden></label>
-</div>
 <p id="sel" hidden></p>
-<button id="convert" hidden>Convert</button>
+<button id="convert" type="button" disabled>Convert</button>
 <div id="prog" role="status" aria-live="polite"><div id="plabel">Starting…</div><div id="bar" class="ind"><div id="fill"></div></div><div id="pmeta"><span id="ppct"></span><span id="pelap">0:00</span></div></div>
 <div id="err" role="alert"><span id="errmsg"></span><br><button id="errx">Dismiss</button></div>
 <p id="status" aria-live="polite"></p>
@@ -101,7 +98,7 @@ li button.remove{background:none;color:var(--mute);padding:8px}
 </main>
 </section>
 <script type="module">
-const VER='v18';
+const VER='v19';
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 const $=id=>document.getElementById(id),LS='fallkey-songs';
 for(const name of ['gesturestart','gesturechange','gestureend'])document.addEventListener(name,e=>e.preventDefault(),{passive:false});
@@ -138,7 +135,7 @@ async function transcribe(samples){let state=null;
   state=result.state;try{localStorage.setItem(PART,JSON.stringify({len:samples.length,state}))}catch(e){}}
  }
 let chosen=null;
-function setChosen(f){chosen=f;$('sel').hidden=$('convert').hidden=!f;
+function setChosen(f){chosen=f;$('sel').hidden=!f;$('convert').disabled=!f;$('convert').textContent='Convert';
  $('sel').textContent=f?'Selected: '+f.name+' ('+(f.size/1e6).toFixed(1)+' MB)':'';
  $('pickTxt').textContent=f?'Choose a different file':'Choose video or audio';$('pickLbl').classList.toggle('alt',!!f)}
 async function convert(file){
@@ -146,8 +143,8 @@ async function convert(file){
  btn.disabled=$('file').disabled=true;btn.textContent='Converting…';status('Conversion started. Keep this screen open.');
  let lock=null;
  try{
-  try{lock=await navigator.wakeLock?.request('screen')}catch(e){}
   startProg();setProg('Loading converter…',null);$('prog').scrollIntoView({block:'nearest'});
+  try{lock=await navigator.wakeLock?.request('screen')}catch(e){}
   await new Promise(res=>requestAnimationFrame(()=>setTimeout(res,0)));
   const {decodeFile}=await import('./transkun.js?'+VER);
   setProg('Decoding audio…',null);mark('decoding audio');
@@ -155,40 +152,11 @@ async function convert(file){
   const s={id:'s'+Date.now(),name:$('name').value.trim()||file.name.replace(/\.[^.]+$/,''),added:Date.now(),notes};
   songs.unshift(s);save();$('name').value='';endProg();setChosen(null);status('Converted '+notes.length+' notes.');render();pick(s);
  }catch(e){mark();console.error(e);status('');showErr((e.message||e)+'. Try a shorter clip or an audio file.')}
- finally{lock?.release().catch(()=>{});btn.disabled=$('file').disabled=false;btn.textContent='Convert'}}
+ finally{lock?.release().catch(()=>{});$('file').disabled=false;btn.disabled=!chosen;btn.textContent='Convert'}}
 function remove(id){songs=songs.filter(s=>s.id!==id);save();if(cur&&cur.id===id){stop();cur=null;$('title').textContent='Pick a song from the library'}render()}
 function pick(s){stop();if(!cur||cur.id!==s.id)pos=0;cur=s;$('title').textContent=s.name;$('homeView').hidden=true;$('songView').hidden=false;render()}
 function backToLibrary(){stop();$('songView').hidden=true;$('homeView').hidden=false}
 $('back').onclick=backToLibrary;
-function parseMidi(buf){
- const d=new DataView(buf);let p=0;
- const u8=()=>d.getUint8(p++),str=()=>String.fromCharCode(u8(),u8(),u8(),u8()),u32=()=>{const v=d.getUint32(p);p+=4;return v};
- const vl=()=>{let v=0,b;do{b=u8();v=v*128+(b&127)}while(b&128);return v};
- if(str()!=='MThd')throw new Error('That is not a MIDI file');
- const hl=u32(),tracks=d.getUint16(p+2),div=d.getUint16(p+4);p+=hl;
- if(div&0x8000)throw new Error('This MIDI timing format is not supported');
- const ev=[];
- for(let i=0;i<tracks&&p<d.byteLength;i++){
-  const id=str(),len=u32(),end=p+len;let tick=0,run=0;
-  while(id==='MTrk'&&p<end){
-   tick+=vl();let c=d.getUint8(p);if(c&128)p++;else c=run;
-   if(c===0xFF){const type=u8(),n=vl();if(type===0x51)ev.push({tick,k:0,us:d.getUint8(p)*65536+d.getUint16(p+1)});p+=n}
-   else if(c===0xF0||c===0xF7){const n=vl();p+=n}
-   else{run=c;const hi=c&0xF0,a=u8(),b=hi===0xC0||hi===0xD0?0:u8();
-    if((hi===0x90||hi===0x80)&&(c&15)!==9)ev.push({tick,k:hi===0x90&&b?2:1,n:a,v:b})}}
-  p=end}
- ev.sort((a,b)=>a.tick-b.tick||a.k-b.k);
- let us=500000,last=0,sec=0;const open={},notes=[];
- for(const e of ev){sec+=(e.tick-last)*us/div/1e6;last=e.tick;
-  if(e.k===0)us=e.us;
-  else if(e.k===2)(open[e.n]||=[]).push([sec,e.v]);
-  else{const o=open[e.n]?.shift();if(o)notes.push([e.n,+o[0].toFixed(3),+(sec-o[0]).toFixed(3),+(o[1]/127).toFixed(2)])}}
- return notes.sort((a,b)=>a[1]-b[1])}
-$('midi').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
- try{const notes=parseMidi(await f.arrayBuffer());if(!notes.length)throw new Error('No notes found in that file');
-  const s={id:'s'+Date.now(),name:$('name').value.trim()||f.name.replace(/\.[^.]+$/,''),added:Date.now(),notes};
-  songs.unshift(s);save();$('name').value='';status('Imported '+notes.length+' notes.');render();pick(s)}
- catch(x){status('Import failed: '+(x.message||x))}};
 $('file').onclick=e=>{e.target.value='';status('Waiting for your file. iPhone can take a while to prepare a video.')};
 $('file').onchange=e=>{const f=e.target.files[0];if(!f)return;$('err').classList.remove('on');setChosen(f);status('Tap Convert to start.')};
 $('file').addEventListener('cancel',()=>status(chosen?'Tap Convert to start.':''));
