@@ -4,7 +4,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#11132A">
-<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
 <title>Fall Key</title>
 <style>
 :root{--bg:#11132A;--panel:#1A1D3B;--ink:#E9EAF6;--mute:#9095BD;--line:#2B2F57;--acc:#2BB3A3;--stage:#0C0E22;color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -80,24 +80,17 @@ function render(){const ul=$('list');ul.textContent='';$('empty').hidden=songs.l
   b.onclick=e=>{e.stopPropagation();remove(s.id)};li.onclick=()=>pick(s);li.append(sp,b);ul.append(li)}}
 const LAST='fallkey-last';
 const mark=m=>{try{m?localStorage.setItem(LAST,m):localStorage.removeItem(LAST)}catch(e){}};
+function runWorker(samples,state,checkpoint){return new Promise((res,rej)=>{
+ const w=new Worker('./transkun.js?'+VER,{type:'module',name:'fallkey'}),end=(fn,v)=>{w.terminate();fn(v)};
+ w.onmessage=e=>{const d=e.data;if(d.notes)end(res,d.notes);else if(d.error)end(rej,new Error(d.error));else if(d.state)checkpoint(d.state);else{setProg(d.m,d.f);mark(d.m)}};
+ w.onerror=e=>{e.preventDefault();end(rej,new Error(e.message||'The background converter could not start'))};
+ w.postMessage({samples,state})})}
 const PART='fallkey-part';
-async function transcribe(samples){const sampleLength=samples.length;let state=null;
- try{const s=JSON.parse(localStorage.getItem(PART));if(s&&s.len===sampleLength)state=s.state}catch(e){}
- return new Promise((resolve,reject)=>{
-  let w,finished=false;
-  const end=(fn,value)=>{if(finished)return;finished=true;if(w)w.terminate();fn(value)};
-  try{
-   w=new Worker('./transkun.js?'+VER,{type:'module',name:'fallkey'});
-   w.onmessage=e=>{const d=e.data;
-    if(d.state){try{localStorage.setItem(PART,JSON.stringify({len:sampleLength,state:d.state}))}catch(x){}w.postMessage({type:'continue'})}
-    else if(Object.prototype.hasOwnProperty.call(d,'notes')){try{localStorage.removeItem(PART)}catch(x){}end(resolve,d.notes)}
-    else if(d.error)end(reject,new Error(d.error));
-    else{setProg(d.m,d.f);mark(d.m)}
-   };
-   w.onerror=e=>{e.preventDefault();end(reject,new Error(e.message||'The background converter could not start'))};
-   w.postMessage({type:'start',samples,state},[samples.buffer]);
-  }catch(e){end(reject,e)}
- })}
+async function transcribe(samples){let state=null;
+ try{const s=JSON.parse(localStorage.getItem(PART));if(s&&s.len===samples.length)state=s.state}catch(e){}
+ const notes=await runWorker(samples,state,s=>{try{localStorage.setItem(PART,JSON.stringify({len:samples.length,state:s}))}catch(e){}});
+ try{localStorage.removeItem(PART)}catch(e){}
+ return notes}
 let chosen=null;
 function setChosen(f){chosen=f;$('sel').hidden=$('convert').hidden=!f;
  $('sel').textContent=f?'Selected: '+f.name+' ('+(f.size/1e6).toFixed(1)+' MB)':'';
@@ -105,16 +98,18 @@ function setChosen(f){chosen=f;$('sel').hidden=$('convert').hidden=!f;
 async function convert(file){
  const btn=$('convert');if(btn.disabled)return;
  btn.disabled=$('file').disabled=true;btn.textContent='Converting…';status('Conversion started. Keep this screen open.');
+ let lock=null;
  try{
+  try{lock=await navigator.wakeLock?.request('screen')}catch(e){}
   startProg();setProg('Loading converter…',null);$('prog').scrollIntoView({block:'nearest'});
   await new Promise(res=>requestAnimationFrame(()=>setTimeout(res,0)));
   const {decodeFile}=await import('./transkun.js?'+VER);
   setProg('Decoding audio…',null);mark('decoding audio');
-  const samples=await decodeFile(file,44100),notes=await transcribe(samples);mark();
+  const notes=await transcribe(await decodeFile(file,44100));mark();
   const s={id:'s'+Date.now(),name:$('name').value.trim()||file.name.replace(/\.[^.]+$/,''),added:Date.now(),notes};
   songs.unshift(s);save();$('name').value='';endProg();setChosen(null);status('Converted '+notes.length+' notes.');render();pick(s);
  }catch(e){mark();console.error(e);status('');showErr((e.message||e)+'. Try a shorter clip or an audio file.')}
- finally{btn.disabled=$('file').disabled=false;btn.textContent='Convert'}}
+ finally{lock?.release().catch(()=>{});btn.disabled=$('file').disabled=false;btn.textContent='Convert'}}
 function remove(id){songs=songs.filter(s=>s.id!==id);save();if(cur&&cur.id===id){stop();cur=null;$('title').textContent='Pick a song from the library'}render()}
 function pick(s){stop();cur=s;pos=0;$('title').textContent=s.name;render()}
 function parseMidi(buf){
