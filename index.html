@@ -46,9 +46,9 @@ body{display:block;height:100vh;height:100dvh;overflow:hidden;padding:max(12px,e
 .home-heading p,.library-heading p{margin:4px 0 0;color:var(--mute);font-size:.95rem}
 .library-heading h2{margin:0;font-size:1.2rem}
 .import-card{display:flex;flex-direction:column;gap:10px;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:16px;flex:none}
-.import-card .pick{display:block;text-align:center}
-.import-card .file-pick{position:relative;overflow:hidden}
-.import-card .file-pick input[type=file]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.file-label{font-size:.92rem;color:var(--mute);font-weight:600}
+.import-card #file{display:block;width:100%;min-height:44px;padding:8px;border:1px solid var(--line);border-radius:10px;background:#11132A;color:var(--ink);font:inherit}
+.import-card #file::file-selector-button{font:inherit;border:0;border-radius:8px;padding:8px 10px;background:var(--acc);color:#071D1D;font-weight:700;margin-right:8px}
 .import-card #convert{width:100%;background:var(--acc);color:#071D1D;font-weight:700}
 .home-view #name{background:#11132A;padding:11px 12px}
 #list{list-style:none;margin:0;padding:0;overflow:auto;flex:1;min-height:0;max-height:none}
@@ -79,7 +79,8 @@ li button.remove{background:none;color:var(--mute);padding:8px}
 <header class="home-heading"><h1>Fall Key</h1><p>Turn a piano clip into a song you can play.</p></header>
 <div class="import-card">
 <input type="text" id="name" placeholder="Song name (optional)">
-<label class="pick file-pick" id="pickLbl"><span id="pickTxt">Choose video or audio</span><input type="file" id="file" accept="video/*,audio/*" aria-label="Choose a video or audio file"></label>
+<label class="file-label" for="file">Choose video or audio</label>
+<input type="file" id="file" accept="video/*,audio/*" aria-label="Choose a video or audio file">
 <p id="sel" hidden></p>
 <button id="convert" type="button" disabled>Convert</button>
 <div id="prog" role="status" aria-live="polite"><div id="plabel">Starting…</div><div id="bar" class="ind"><div id="fill"></div></div><div id="pmeta"><span id="ppct"></span><span id="pelap">0:00</span></div></div>
@@ -100,15 +101,15 @@ li button.remove{background:none;color:var(--mute);padding:8px}
 </main>
 </section>
 <script type="module">
-const VER='v20';
+const VER='v21';
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 const $=id=>document.getElementById(id),LS='fallkey-songs';
 for(const name of ['gesturestart','gesturechange','gestureend'])document.addEventListener(name,e=>e.preventDefault(),{passive:false});
 document.addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
 let tick=null,t0p=0;
 function setProg(m,f){$('plabel').textContent=m;const b=$('bar');if(f==null){b.classList.add('ind');$('fill').style.width='';$('ppct').textContent=''}else{b.classList.remove('ind');$('fill').style.width=Math.round(f*100)+'%';$('ppct').textContent=Math.round(f*100)+'%'}}
-function startProg(){$('err').classList.remove('on');$('prog').classList.add('on');$('pickLbl').classList.add('busy');t0p=Date.now();setProg('Starting…',null);clearInterval(tick);tick=setInterval(()=>{const s=Math.floor((Date.now()-t0p)/1000);$('pelap').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},500)}
-function endProg(){clearInterval(tick);$('prog').classList.remove('on');$('pickLbl').classList.remove('busy')}
+function startProg(){$('err').classList.remove('on');$('prog').classList.add('on');t0p=Date.now();setProg('Starting…',null);clearInterval(tick);tick=setInterval(()=>{const s=Math.floor((Date.now()-t0p)/1000);$('pelap').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},500)}
+function endProg(){clearInterval(tick);$('prog').classList.remove('on')}
 function showErr(m){endProg();$('errmsg').textContent='Conversion failed: '+m;$('err').classList.add('on')}
 $('errx').onclick=()=>$('err').classList.remove('on');
 window.addEventListener('error',e=>showErr(e.message));
@@ -139,7 +140,7 @@ async function transcribe(samples){let state=null;
 let chosen=null;
 function setChosen(f){chosen=f;$('sel').hidden=!f;$('convert').disabled=!f;$('convert').textContent='Convert';
  $('sel').textContent=f?'Selected: '+f.name+' ('+(f.size/1e6).toFixed(1)+' MB)':'';
- $('pickTxt').textContent=f?'Choose a different file':'Choose video or audio';$('pickLbl').classList.toggle('alt',!!f)}
+ if(!f)$('file').value=''}
 async function convert(file){
  const btn=$('convert');if(btn.disabled)return;
  btn.disabled=$('file').disabled=true;btn.textContent='Converting…';status('Conversion started. Keep this screen open.');
@@ -159,8 +160,7 @@ function remove(id){songs=songs.filter(s=>s.id!==id);save();if(cur&&cur.id===id)
 function pick(s){stop();if(!cur||cur.id!==s.id)pos=0;cur=s;$('title').textContent=s.name;$('homeView').hidden=true;$('songView').hidden=false;render()}
 function backToLibrary(){stop();$('songView').hidden=true;$('homeView').hidden=false}
 $('back').onclick=backToLibrary;
-$('file').onclick=e=>{e.target.value='';status('Waiting for your file. iPhone can take a while to prepare a video.')};
-$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;$('err').classList.remove('on');setChosen(f);status('Tap Convert to start.')};
+$('file').onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;$('err').classList.remove('on');setChosen(f);status('Selected '+f.name+'. Tap Convert to start.')};
 $('file').addEventListener('cancel',()=>status(chosen?'Tap Convert to start.':''));
 $('convert').onclick=()=>chosen&&convert(chosen);
 const spd=()=>+$('spd').value,now=()=>playing?(performance.now()-t0)/1000*spd():pos;
