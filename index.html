@@ -42,6 +42,7 @@ canvas{flex:1;width:100%;min-height:300px;border-radius:14px;background:var(--st
 <h1>Fall Key</h1>
 <p>In TikTok, tap Share › Save video, then pick it here. Conversion runs on this phone and takes about 1–2 minutes.</p>
 <input type="text" id="name" placeholder="Song name (optional)">
+<label class="pick">Import MIDI<input type="file" id="midi" hidden></label>
 <label class="pick" id="pickLbl"><span id="pickTxt">Choose video or audio</span><input type="file" id="file" accept="video/*,audio/*" hidden></label>
 <p id="sel" hidden></p>
 <button id="convert" hidden>Convert</button>
@@ -58,7 +59,7 @@ canvas{flex:1;width:100%;min-height:300px;border-radius:14px;background:var(--st
 <canvas id="cv"></canvas>
 </main>
 <script type="module">
-const VER='v8';
+const VER='v9';
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 const $=id=>document.getElementById(id),LS='fallkey-songs';
 let tick=null,t0p=0;
@@ -103,6 +104,35 @@ async function convert(file){
  finally{btn.disabled=$('file').disabled=false;btn.textContent='Convert'}}
 function remove(id){songs=songs.filter(s=>s.id!==id);save();if(cur&&cur.id===id){stop();cur=null;$('title').textContent='Pick a song from the library'}render()}
 function pick(s){stop();cur=s;pos=0;$('title').textContent=s.name;render()}
+function parseMidi(buf){
+ const d=new DataView(buf);let p=0;
+ const u8=()=>d.getUint8(p++),str=()=>String.fromCharCode(u8(),u8(),u8(),u8()),u32=()=>{const v=d.getUint32(p);p+=4;return v};
+ const vl=()=>{let v=0,b;do{b=u8();v=v*128+(b&127)}while(b&128);return v};
+ if(str()!=='MThd')throw new Error('That is not a MIDI file');
+ const hl=u32(),tracks=d.getUint16(p+2),div=d.getUint16(p+4);p+=hl;
+ if(div&0x8000)throw new Error('This MIDI timing format is not supported');
+ const ev=[];
+ for(let i=0;i<tracks&&p<d.byteLength;i++){
+  const id=str(),len=u32(),end=p+len;let tick=0,run=0;
+  while(id==='MTrk'&&p<end){
+   tick+=vl();let c=d.getUint8(p);if(c&128)p++;else c=run;
+   if(c===0xFF){const type=u8(),n=vl();if(type===0x51)ev.push({tick,k:0,us:d.getUint8(p)*65536+d.getUint16(p+1)});p+=n}
+   else if(c===0xF0||c===0xF7){const n=vl();p+=n}
+   else{run=c;const hi=c&0xF0,a=u8(),b=hi===0xC0||hi===0xD0?0:u8();
+    if((hi===0x90||hi===0x80)&&(c&15)!==9)ev.push({tick,k:hi===0x90&&b?2:1,n:a,v:b})}}
+  p=end}
+ ev.sort((a,b)=>a.tick-b.tick||a.k-b.k);
+ let us=500000,last=0,sec=0;const open={},notes=[];
+ for(const e of ev){sec+=(e.tick-last)*us/div/1e6;last=e.tick;
+  if(e.k===0)us=e.us;
+  else if(e.k===2)(open[e.n]||=[]).push([sec,e.v]);
+  else{const o=open[e.n]?.shift();if(o)notes.push([e.n,+o[0].toFixed(3),+(sec-o[0]).toFixed(3),+(o[1]/127).toFixed(2)])}}
+ return notes.sort((a,b)=>a[1]-b[1])}
+$('midi').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{const notes=parseMidi(await f.arrayBuffer());if(!notes.length)throw new Error('No notes found in that file');
+  const s={id:'s'+Date.now(),name:$('name').value.trim()||f.name.replace(/\.[^.]+$/,''),added:Date.now(),notes};
+  songs.unshift(s);save();$('name').value='';status('Imported '+notes.length+' notes.');render();pick(s)}
+ catch(x){status('Import failed: '+(x.message||x))}};
 $('file').onclick=e=>{e.target.value='';status('Waiting for your file. iPhone can take a while to prepare a video.')};
 $('file').onchange=e=>{const f=e.target.files[0];if(!f)return;$('err').classList.remove('on');setChosen(f);status('Tap Convert to start.')};
 $('file').addEventListener('cancel',()=>status(chosen?'Tap Convert to start.':''));
