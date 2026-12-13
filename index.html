@@ -47,7 +47,17 @@ li[aria-current=true]{box-shadow:inset 3px 0 0 var(--acc)}
 canvas{flex:1;width:100%;min-height:0;border-radius:12px;background:#0c0b0b;touch-action:none}
 #media,#attach{position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;bottom:0}
 @media (orientation:landscape) and (max-height:520px){.guide{display:none}main{gap:6px}button,select{min-height:36px;padding-top:4px;padding-bottom:4px}.home-view aside{overflow:auto}ul{flex:none;overflow:visible}}
+#install{height:100%;overflow:auto;width:100%;max-width:520px;margin:auto}
+#install p{font-size:1rem;margin-top:14px}#install ol{padding-left:1.3em;line-height:1.5}#install li{display:list-item;border:0;padding:6px 0}#copyLink{width:100%;margin-top:8px}
+.gated .view{display:none!important}
 </style></head><body>
+<section id="install" hidden>
+<h1>Fall Key</h1>
+<p id="installLead"></p>
+<ol id="installSteps"></ol>
+<button id="copyLink" type="button">Copy link</button>
+<p id="copied" role="status"></p>
+</section>
 <section id="homeView" class="view home-view">
 <aside>
 <header class="home-heading"><h1>Fall Key</h1><p>Turn a piano clip into a song you can play.</p></header>
@@ -78,7 +88,17 @@ canvas{flex:1;width:100%;min-height:0;border-radius:12px;background:#0c0b0b;touc
 </main>
 </section>
 <script type="module">
-const VER='v27';
+const VER='v28';
+(()=>{const ua=navigator.userAgent,el=id=>document.getElementById(id);
+ if(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches)return;
+ const ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ const safari=ios&&/Version\/[\d.]+.*Safari\//.test(ua)&&!/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|DuckDuckGo|Instagram|FBAN|FBAV|Snapchat|musical_ly|BytedanceWebview|Line\//.test(ua)&&!navigator.brave;
+ el('installLead').textContent=safari?'Add Fall Key to your Home Screen to use it as an app.':ios?'This browser cannot set up Fall Key. Open this page in Safari.':'Fall Key is set up for iPhone and iPad. Open this page in Safari on your device.';
+ const steps=safari?['Tap the ••• button by the address bar, then tap Share. If you see a Share button instead, tap that.','Scroll down and tap Add to Home Screen. You may need to tap View More first.','Keep Open as Web App on, then tap Add.','Open Fall Key from your Home Screen. Your songs are saved there, separately from Safari.']:['Tap Copy link below.','Open Safari.','Paste the link into the address bar and go. The next steps will show there.'];
+ for(const text of steps){const li=document.createElement('li');li.textContent=text;el('installSteps').append(li)}
+ el('copyLink').hidden=safari;
+ el('copyLink').onclick=async()=>{const url=location.origin+location.pathname;try{await navigator.clipboard.writeText(url);el('copied').textContent='Link copied.'}catch(e){el('copied').textContent='Copy this link: '+url}};
+ document.documentElement.classList.add('gated');el('install').hidden=false})();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 const $=id=>document.getElementById(id),LS='fallkey-songs';
 for(const name of ['gesturestart','gesturechange','gestureend'])document.addEventListener(name,e=>e.preventDefault(),{passive:false});
