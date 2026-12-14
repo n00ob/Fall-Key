@@ -86,7 +86,7 @@ canvas{flex:1;width:100%;min-height:0;border-radius:12px;background:#0c0b0b;touc
 <div class="player-top"><button id="back" type="button">‹ Songs</button><span id="title"></span></div>
 <div class="bar"><label>Speed <select id="spd"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option></select></label>
 <button id="restart">Restart</button><button id="play">Play</button>
-<button class="toggle" id="vsnd" aria-pressed="false">Video sound</button><button class="toggle" id="psnd" aria-pressed="true">Piano sound</button><button id="gear" type="button">Settings</button></div>
+<button class="toggle" id="vsnd" aria-pressed="false">Video sound</button><button class="toggle" id="psnd" aria-pressed="true">Piano sound</button><button class="toggle" id="along" aria-pressed="false">Play along</button><button id="gear" type="button">Settings</button></div>
 <p class="note-guide"><span class="rotate-hint">Rotate your phone sideways for a wider piano. </span>Key names: C/B#, C#, D, D#, E, F/E#, F#, G, G#, A, A#, B.<br>Tap to play/pause; drag down to go forward, up to go back.</p>
 <div id="settings" hidden><div class="head"><strong>Settings</strong><span><button id="reset" type="button">Reset</button> <button id="done" type="button">Done</button></span></div></div>
 <p id="mediaNote" role="status"></p><video id="media" playsinline preload="auto"></video><input type="file" id="attach" accept="video/*,audio/*" tabindex="-1" aria-label="Choose the original video">
@@ -94,7 +94,7 @@ canvas{flex:1;width:100%;min-height:0;border-radius:12px;background:#0c0b0b;touc
 </main>
 </section>
 <script type="module">
-const VER='v29';
+const VER='v30';
 (()=>{const ua=navigator.userAgent,el=id=>document.getElementById(id);
  if(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches)return;
  const ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -162,7 +162,7 @@ async function convert(file){
  finally{lock?.release().catch(()=>{});btn.disabled=$('file').disabled=false;btn.textContent='Convert'}}
 function remove(id){db('readwrite',s=>s.delete(id)).catch(()=>{});if(mediaId===id){mediaId=null;setMedia(null)}songs=songs.filter(s=>s.id!==id);save();if(cur&&cur.id===id){stop();cur=null;$('title').textContent='Pick a song from the library'}render()}
 function pick(s){loadMedia(s.id);stop();if(!cur||cur.id!==s.id)pos=0;cur=s;$('title').textContent=s.name;$('homeView').hidden=true;$('songView').hidden=false;render()}
-function backToLibrary(){stop();$('songView').hidden=true;$('homeView').hidden=false}
+function backToLibrary(){alongOff();stop();$('songView').hidden=true;$('homeView').hidden=false}
 $('back').onclick=backToLibrary;
 function acceptSelectedFile(){const f=$('file').files&&$('file').files[0];if(!f||f===chosen)return;$('err').classList.remove('on');setChosen(f);status('Selected '+f.name+'. Tap Convert to start.')}
 $('file').onclick=()=>status('Waiting for your file. iPhone can take a while to prepare a video.');
@@ -205,7 +205,7 @@ async function loadMedia(id){if(mediaId===id&&mediaState!=='none')return;mediaId
  let rec=null;try{rec=await db('readonly',s=>s.get(id))}catch(e){}
  if(mediaId!==id)return;setMedia(rec?new Blob([rec.data],{type:rec.type}):null);
  if(!rec&&sound.video){sound.video=false;keepSound();note('No video saved for this song. Tap Video sound to add it.')}}
-function startMedia(){if(!sound.video||mediaState!=='ready'||pos>=media.duration-.05)return;
+function startMedia(){if(along||!sound.video||mediaState!=='ready'||pos>=media.duration-.05)return;
  media.playbackRate=spd();media.currentTime=Math.max(0,pos-lag());
  media.play().catch(e=>{if(e.name!=='AbortError')note('Could not play the video sound. Tap Pause, then Play.')})}
 function syncMedia(){if(!playing||media.paused||media.seeking||media.readyState<3)return;const d=media.currentTime+lag()-now();
@@ -224,8 +224,9 @@ paintSound();
 const spd=()=>+$('spd').value,now=()=>playing?(performance.now()-t0)/1000*spd():pos;
 function play(){if(!cur)return;actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume();
  master=actx.createGain();master.gain.value=(sound.video?.15:.25)*cfg.volume/100;master.connect(actx.destination);
+ if(along)buildGroups(pos);
  const st=pos,base=actx.currentTime+.05,r=spd();
- for(const[n,t,raw,v]of sound.piano?cur.notes:[]){const d=Math.max(raw,cfg.min);if(raw<cfg.hide||t+d<st)continue;const s=Math.max(0,(t-st)/r)+base,e=s+Math.max(.08,d/r);
+ for(const[n,t,raw,v]of sound.piano&&!along?cur.notes:[]){const d=Math.max(raw,cfg.min);if(raw<cfg.hide||t+d<st)continue;const s=Math.max(0,(t-st)/r)+base,e=s+Math.max(.08,d/r);
   const o=actx.createOscillator(),g=actx.createGain();o.type='triangle';o.frequency.value=440*Math.pow(2,(n-69)/12);
   g.gain.setValueAtTime(0,s);g.gain.linearRampToValueAtTime(v*.6,s+.01);g.gain.exponentialRampToValueAtTime(.001,e+.15);
   o.connect(g).connect(master);o.start(s);o.stop(e+.2)}
@@ -250,6 +251,43 @@ const noteColor=n=>PAL[cfg.colors][blk(n)?1:0],activeKeyColor=noteColor;
 const blk=n=>[1,3,6,8,10].includes(n%12),keys={};let wi=0;
 for(let n=21;n<=108;n++){if(blk(n))keys[n]={x:wi-.3,w:.6,b:1};else{keys[n]={x:wi,w:1,b:0};wi++}}
 const cv=$('cv'),cx=cv.getContext('2d');
+// Play along: the song waits at each note or chord until the microphone hears it
+let along=false,mic=null,src=null,ana=null,sink=null,spec=null,hist=[],groups=[],gi=0,blocked={};
+const got=new Set();
+function alongOff(){if(!along)return;stop();along=false;mic.getTracks().forEach(t=>t.stop());src.disconnect();ana.disconnect();sink.disconnect();mic=src=ana=sink=null;$('along').setAttribute('aria-pressed',false);note('')}
+$('along').onclick=async()=>{const btn=$('along');
+ if(along){const p=playing;alongOff();if(p)play();return}
+ stop();
+ if(!navigator.mediaDevices?.getUserMedia){note('This browser cannot use the microphone.');return}
+ actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume();
+ btn.disabled=true;let stream;
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
+ catch(e){note(e.name==='NotAllowedError'?'Microphone access was denied. Allow it in Settings, then tap Play along again.':'Could not start the microphone.');return}
+ finally{btn.disabled=false}
+ if($('songView').hidden){stream.getTracks().forEach(t=>t.stop());return}
+ mic=stream;ana=actx.createAnalyser();ana.fftSize=8192;ana.smoothingTimeConstant=0;spec=new Float32Array(ana.frequencyBinCount);
+ src=actx.createMediaStreamSource(mic);sink=actx.createGain();sink.gain.value=0;src.connect(ana).connect(sink).connect(actx.destination);
+ mic.getTracks()[0].onended=alongOff;along=true;btn.setAttribute('aria-pressed',true);note('Listening. Play the highlighted keys.');play()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)alongOff()});
+function buildGroups(from){groups=[];for(const[n,t,raw]of cur.notes){if(raw<cfg.hide||n<21||n>108)continue;const g=groups[groups.length-1];if(g&&t-g.t<.05)g.p.add(n);else groups.push({t,p:new Set([n])})}
+ gi=groups.findIndex(g=>g.t>=from-.06);if(gi<0)gi=groups.length;got.clear();hist=[];blocked={}}
+function peak(d,f){const hz=actx.sampleRate/ana.fftSize;let k=Math.max(1,Math.floor(f*.975/hz));for(let i=k+1;i<=Math.ceil(f*1.025/hz);i++)if(d[i]>d[k])k=i;return k}
+// loudness of a clear spectral peak at f, or -200 if there is none
+function level(d,f){const hz=actx.sampleRate/ana.fftSize,k=peak(d,f);if(d[k]<d[k-1]||d[k]<d[k+1])return -200;
+ let sum=0,c=0;for(let i=Math.floor(f*.89/hz);i<=Math.ceil(f*1.12/hz);i++){sum+=d[i];c++}
+ return d[k]-sum/c>8?d[k]:-200}
+function listen(t){const g=groups[gi];if(!g||t<g.t-.25)return;
+ ana.getFloatFrequencyData(spec);const ms=performance.now();let top=-200;for(let i=8;i<spec.length;i++)if(spec[i]>top)top=spec[i];
+ hist.push({ms,d:spec.slice()});while(hist[0].ms<ms-350)hist.shift();
+ for(const n of g.p){if(got.has(n))continue;const f=440*Math.pow(2,(n-69)/12);
+  for(const h of n<36?[3,4,5]:n<55?[2,3,1]:[1]){const l=level(spec,f*h);if(l<-80||l<top-35)continue;
+   // must have just got louder, so a note still ringing does not count twice
+   if(hist.some(x=>x.ms>=(blocked[n]||0)&&l-x.d[peak(x.d,f*h)]>6)){got.add(n);break}}}
+ const need=g.p.size<3?g.p.size:Math.ceil(g.p.size*2/3);
+ if(got.size>=need){for(const n of g.p)for(const k of[0,12,19,24])blocked[n+k]=ms+180;got.clear();gi++}}
+function follow(){let t=now();if(!along||!playing)return t;listen(t);const g=groups[gi];
+ if(g&&t>=g.t){t=g.t;t0=performance.now()-t/spd()*1000;const m='Play: '+[...g.p].filter(n=>!got.has(n)).map(n=>noteNames[n%12]+(Math.floor(n/12)-1)).join(' ');if($('mediaNote').textContent!==m)note(m)}
+ return t}
 function draw(){const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
  if(cv.width!==W*dpr||cv.height!==H*dpr){cv.width=W*dpr;cv.height=H*dpr}
  cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,W,H);
@@ -257,9 +295,9 @@ function draw(){const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight
  if(cfg.fit&&cur&&cur.notes.length){const k=cur.notes.map(x=>keys[x[0]]).filter(Boolean);
   lo=Math.min(...k.map(x=>x.x))-1;hi=Math.max(...k.map(x=>x.x+x.w))+1;const extra=Math.max(0,14-(hi-lo))/2;lo=Math.floor(lo-extra);hi=Math.ceil(hi+extra);
   const size=Math.min(52,hi-lo);lo=Math.max(0,Math.min(lo,52-size));hi=lo+size}
- const kw=W/(hi-lo),kh=keyHeight(H),fh=H-kh,win=span(),t=now(),on=new Set();cx.translate(-lo*kw,0);
+ const kw=W/(hi-lo),kh=keyHeight(H),fh=H-kh,win=span(),t=follow(),on=new Set();cx.translate(-lo*kw,0);
  if(cur){for(const[n,s,raw]of cur.notes){if(s>t+win)break;const d=Math.max(raw,cfg.min);if(raw<cfg.hide||s+d<t||!keys[n])continue;
-   const k=keys[n],y1=fh-(s-t)/win*fh,y0=fh-(s+d-t)/win*fh;if(s<=t)on.add(n);
+   const k=keys[n],y1=fh-(s-t)/win*fh,y0=fh-(s+d-t)/win*fh;if(s<=t+(along?.05:0))on.add(n);
    const barW=Math.max(3,(k.w*kw-2)*0.82*cfg.width/100),barH=Math.max(14,y1-y0),barX=(k.x+k.w/2)*kw-barW/2;
    cx.fillStyle=noteColor(n);cx.fillRect(barX,y0,barW,barH);
    cx.fillStyle='#fff';cx.font=`700 ${Math.max(8,Math.min(11,kw*.58))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='middle';if(cfg.names)cx.fillText(noteNames[n%12],barX+barW/2,y0+barH/2,Math.max(10,barW+4))}
