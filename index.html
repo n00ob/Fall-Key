@@ -50,6 +50,11 @@ canvas{flex:1;width:100%;min-height:0;border-radius:12px;background:#0c0b0b;touc
 #install{height:100%;overflow:auto;width:100%;max-width:520px;margin:auto}
 #install p{font-size:1rem;margin-top:14px}#install ol{padding-left:1.3em;line-height:1.5}#install li{display:list-item;border:0;padding:6px 0}#copyLink{width:100%;margin-top:8px}
 .gated .view{display:none!important}
+#settings{position:fixed;left:0;right:0;top:0;max-height:52dvh;overflow:auto;background:var(--panel);border-bottom:3px solid var(--felt);border-radius:0 0 14px 14px;padding:0 16px 12px;align-content:start;display:grid;gap:10px;z-index:5}
+#settings label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;min-height:36px}
+#settings input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--acc)}#settings input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc)}
+.bar .toggle,#gear{font-size:.9rem;padding:8px 6px}
+.head{position:sticky;top:0;background:var(--panel);padding:max(12px,env(safe-area-inset-top)) 0 8px;z-index:1;display:flex;gap:8px;justify-content:space-between;align-items:center}
 </style></head><body>
 <section id="install" hidden>
 <h1>Fall Key</h1>
@@ -81,14 +86,15 @@ canvas{flex:1;width:100%;min-height:0;border-radius:12px;background:#0c0b0b;touc
 <div class="player-top"><button id="back" type="button">‹ Songs</button><span id="title"></span></div>
 <div class="bar"><label>Speed <select id="spd"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option></select></label>
 <button id="restart">Restart</button><button id="play">Play</button>
-<button class="toggle" id="vsnd" aria-pressed="false">Video sound</button><button class="toggle" id="psnd" aria-pressed="true">Piano sound</button></div>
+<button class="toggle" id="vsnd" aria-pressed="false">Video sound</button><button class="toggle" id="psnd" aria-pressed="true">Piano sound</button><button id="gear" type="button">Settings</button></div>
 <p class="note-guide"><span class="rotate-hint">Rotate your phone sideways for a wider piano. </span>Key names: C/B#, C#, D, D#, E, F/E#, F#, G, G#, A, A#, B.<br>Tap to play/pause; drag down to go forward, up to go back.</p>
+<div id="settings" hidden><div class="head"><strong>Settings</strong><span><button id="reset" type="button">Reset</button> <button id="done" type="button">Done</button></span></div></div>
 <p id="mediaNote" role="status"></p><video id="media" playsinline preload="auto"></video><input type="file" id="attach" accept="video/*,audio/*" tabindex="-1" aria-label="Choose the original video">
 <canvas id="cv" aria-label="Piano roll. Tap to play or pause; drag down to go forward or up to go back."></canvas>
 </main>
 </section>
 <script type="module">
-const VER='v28';
+const VER='v29';
 (()=>{const ua=navigator.userAgent,el=id=>document.getElementById(id);
  if(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches)return;
  const ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -166,6 +172,25 @@ window.addEventListener('focus',()=>setTimeout(acceptSelectedFile,100));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(acceptSelectedFile,100)});
 $('file').addEventListener('cancel',()=>status(chosen?'Tap Convert to start.':''));
 $('convert').onclick=()=>{const f=chosen||$('file').files?.[0];if(!f){status('Choose a video or audio file first.');$('file').click();return}if(!chosen){setChosen(f);status('Selected '+f.name+'. Starting conversion.')}convert(f)};
+const DEF={fall:1,width:100,min:0,hide:0,keys:100,volume:100,delay:0,names:true,keyNames:true,fit:false,colors:'Gold'},cfg={...DEF},CFG='fallkey-settings';
+const PAL={Gold:['#d9a441','#d65a64'],Green:['#6fbf73','#3f8f6b'],Violet:['#b58be8','#8a5fc4'],Ivory:['#e8e2d6','#a39d95']};
+try{Object.assign(cfg,JSON.parse(localStorage.getItem(CFG)||'{}'))}catch(e){}
+if(!PAL[cfg.colors])cfg.colors='Gold';
+const span=()=>3/cfg.fall,lag=()=>cfg.delay/1000;
+const fields=[['fall','Note fall speed',.5,3,.25,v=>v+'x'],['width','Note width',40,150,10,v=>v+'%'],['min','Minimum note length',0,.5,.05,v=>v?v.toFixed(2)+' s':'Off'],['hide','Hide notes shorter than',0,.2,.01,v=>v?v.toFixed(2)+' s':'Off'],['keys','Keyboard height',60,160,10,v=>v+'%'],['volume','Piano volume',0,200,10,v=>v+'%'],['delay','Video sound delay',-500,500,25,v=>v+' ms'],['names','Names on notes'],['keyNames','Names on keys'],['fit','Zoom keyboard to song']];
+const controls={},saveCfg=()=>{try{localStorage.setItem(CFG,JSON.stringify(cfg))}catch(e){}};
+for(const[key,text,min,max,step,show]of fields){const label=document.createElement('label'),name=document.createElement('span'),value=document.createElement('span'),input=document.createElement('input');
+ name.textContent=text;input.type=show?'range':'checkbox';if(show){input.min=min;input.max=max;input.step=step}
+ const paint=()=>{if(show){input.value=cfg[key];value.textContent=show(cfg[key])}else input.checked=cfg[key]};
+ input.oninput=()=>{cfg[key]=show?+input.value:input.checked;paint();saveCfg()};input.onchange=()=>{input.oninput();restartPlayback(()=>{})};
+ label.append(name,show?value:input);if(show)label.append(input);$('settings').append(label);controls[key]=paint;paint()}
+const colorLabel=document.createElement('label'),colorSelect=document.createElement('select');
+for(const c of Object.keys(PAL))colorSelect.add(new Option(c,c));
+colorSelect.value=cfg.colors;colorSelect.onchange=()=>{cfg.colors=colorSelect.value;saveCfg()};colorLabel.append('Note color',colorSelect);$('settings').append(colorLabel);
+$('gear').onclick=()=>$('settings').hidden=!$('settings').hidden;
+$('done').onclick=()=>$('settings').hidden=true;
+$('back').addEventListener('click',()=>$('settings').hidden=true);
+$('reset').onclick=()=>restartPlayback(()=>{Object.assign(cfg,DEF);Object.values(controls).forEach(f=>f());colorSelect.value=cfg.colors;saveCfg()});
 const media=$('media'),SOUND='fallkey-sound';let sound={video:false,piano:true},mediaId=null,mediaState='none',mediaUrl='';
 try{Object.assign(sound,JSON.parse(localStorage.getItem(SOUND)||'{}'))}catch(e){}
 const db=(mode,run)=>new Promise((res,rej)=>{const o=indexedDB.open('fallkey-media',1);o.onupgradeneeded=()=>o.result.createObjectStore('files');o.onerror=()=>rej(o.error);
@@ -181,10 +206,10 @@ async function loadMedia(id){if(mediaId===id&&mediaState!=='none')return;mediaId
  if(mediaId!==id)return;setMedia(rec?new Blob([rec.data],{type:rec.type}):null);
  if(!rec&&sound.video){sound.video=false;keepSound();note('No video saved for this song. Tap Video sound to add it.')}}
 function startMedia(){if(!sound.video||mediaState!=='ready'||pos>=media.duration-.05)return;
- media.playbackRate=spd();media.currentTime=pos;
+ media.playbackRate=spd();media.currentTime=Math.max(0,pos-lag());
  media.play().catch(e=>{if(e.name!=='AbortError')note('Could not play the video sound. Tap Pause, then Play.')})}
-function syncMedia(){if(!playing||media.paused||media.seeking||media.readyState<3)return;const d=media.currentTime-now();
- if(Math.abs(d)>.5)media.currentTime=now();else if(Math.abs(d)>.06)t0-=d/spd()*1000}
+function syncMedia(){if(!playing||media.paused||media.seeking||media.readyState<3)return;const d=media.currentTime+lag()-now();
+ if(Math.abs(d)>.5)media.currentTime=Math.max(0,now()-lag());else if(Math.abs(d)>.06)t0-=d/spd()*1000}
 const songEnd=()=>Math.max(cur.notes.reduce((m,n)=>Math.max(m,n[1]+n[2]),0),sound.video&&media.duration||0);
 function restartPlayback(change){const p=playing;stop();change();if(p)play()}
 $('psnd').onclick=()=>restartPlayback(()=>{sound.piano=!sound.piano;keepSound()});
@@ -198,47 +223,51 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)st
 paintSound();
 const spd=()=>+$('spd').value,now=()=>playing?(performance.now()-t0)/1000*spd():pos;
 function play(){if(!cur)return;actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume();
- master=actx.createGain();master.gain.value=sound.video?.15:.25;master.connect(actx.destination);
+ master=actx.createGain();master.gain.value=(sound.video?.15:.25)*cfg.volume/100;master.connect(actx.destination);
  const st=pos,base=actx.currentTime+.05,r=spd();
- for(const[n,t,d,v]of sound.piano?cur.notes:[]){if(t+d<st)continue;const s=Math.max(0,(t-st)/r)+base,e=s+Math.max(.08,d/r);
+ for(const[n,t,raw,v]of sound.piano?cur.notes:[]){const d=Math.max(raw,cfg.min);if(raw<cfg.hide||t+d<st)continue;const s=Math.max(0,(t-st)/r)+base,e=s+Math.max(.08,d/r);
   const o=actx.createOscillator(),g=actx.createGain();o.type='triangle';o.frequency.value=440*Math.pow(2,(n-69)/12);
   g.gain.setValueAtTime(0,s);g.gain.linearRampToValueAtTime(v*.6,s+.01);g.gain.exponentialRampToValueAtTime(.001,e+.15);
   o.connect(g).connect(master);o.start(s);o.stop(e+.2)}
  t0=performance.now()-st/r*1000;playing=true;$('play').textContent='Pause';startMedia()}
 function stop(){if(playing)pos=now();playing=false;media.pause();if(master){master.disconnect();master=null}$('play').textContent='Play'}
 $('play').onclick=()=>playing?stop():play();
-const pianoCanvas=$('cv'),WIN=3;
-const keyHeight=H=>{const wide=matchMedia('(orientation: landscape)').matches;return Math.min(wide?150:110,H*(wide?0.34:0.2))};
+const pianoCanvas=$('cv');
+const keyHeight=H=>{const wide=matchMedia('(orientation: landscape)').matches;return Math.min(wide?150:110,H*(wide?0.34:0.2))*cfg.keys/100};
 let drag=null;
 function endDrag(tap){const a=drag;drag=null;if(a.from===null){if(tap)playing?stop():play()}else if(a.resume)play()}
 pianoCanvas.addEventListener('pointerdown',e=>{if(!e.isPrimary||!cur)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,from:null,resume:false};pianoCanvas.setPointerCapture(e.pointerId)});
 pianoCanvas.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
  if(drag.from===null){if(Math.abs(dy)<10||Math.abs(dy)<Math.abs(dx))return;drag.resume=playing;stop();drag.from=pos}
  const duration=songEnd(),H=pianoCanvas.clientHeight;
- pos=Math.max(0,Math.min(duration,drag.from+dy/(H-keyHeight(H))*WIN))});
+ pos=Math.max(0,Math.min(duration,drag.from+dy/(H-keyHeight(H))*span()))});
 pianoCanvas.addEventListener('pointerup',e=>{if(drag&&drag.id===e.pointerId)endDrag(Math.abs(e.clientX-drag.x)<20&&Math.abs(e.clientY-drag.y)<20)});
 for(const type of['pointercancel','lostpointercapture'])pianoCanvas.addEventListener(type,e=>{if(drag&&drag.id===e.pointerId)endDrag(false)});
 $('restart').onclick=()=>{const p=playing;stop();pos=0;if(p)play()};
 $('spd').onchange=()=>{if(playing){stop();play()}};
 const noteNames=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
-const noteColor=n=>blk(n)?'#d65a64':'#d9a441',activeKeyColor=n=>blk(n)?'#ff8b92':'#ffd27a';
+const noteColor=n=>PAL[cfg.colors][blk(n)?1:0],activeKeyColor=noteColor;
 const blk=n=>[1,3,6,8,10].includes(n%12),keys={};let wi=0;
 for(let n=21;n<=108;n++){if(blk(n))keys[n]={x:wi-.3,w:.6,b:1};else{keys[n]={x:wi,w:1,b:0};wi++}}
 const cv=$('cv'),cx=cv.getContext('2d');
 function draw(){const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
  if(cv.width!==W*dpr||cv.height!==H*dpr){cv.width=W*dpr;cv.height=H*dpr}
  cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,W,H);
- const kw=W/52,kh=keyHeight(H),fh=H-kh,win=WIN,t=now(),on=new Set();
- if(cur){for(const[n,s,d]of cur.notes){if(s>t+win)break;if(s+d<t||!keys[n])continue;
+ let lo=0,hi=52;
+ if(cfg.fit&&cur&&cur.notes.length){const k=cur.notes.map(x=>keys[x[0]]).filter(Boolean);
+  lo=Math.min(...k.map(x=>x.x))-1;hi=Math.max(...k.map(x=>x.x+x.w))+1;const extra=Math.max(0,14-(hi-lo))/2;lo=Math.floor(lo-extra);hi=Math.ceil(hi+extra);
+  const size=Math.min(52,hi-lo);lo=Math.max(0,Math.min(lo,52-size));hi=lo+size}
+ const kw=W/(hi-lo),kh=keyHeight(H),fh=H-kh,win=span(),t=now(),on=new Set();cx.translate(-lo*kw,0);
+ if(cur){for(const[n,s,raw]of cur.notes){if(s>t+win)break;const d=Math.max(raw,cfg.min);if(raw<cfg.hide||s+d<t||!keys[n])continue;
    const k=keys[n],y1=fh-(s-t)/win*fh,y0=fh-(s+d-t)/win*fh;if(s<=t)on.add(n);
-   const barW=Math.max(4,(k.w*kw-2)*0.82),barH=Math.max(14,y1-y0),barX=(k.x+k.w/2)*kw-barW/2;
+   const barW=Math.max(3,(k.w*kw-2)*0.82*cfg.width/100),barH=Math.max(14,y1-y0),barX=(k.x+k.w/2)*kw-barW/2;
    cx.fillStyle=noteColor(n);cx.fillRect(barX,y0,barW,barH);
-   cx.fillStyle='#fff';cx.font=`700 ${Math.max(8,Math.min(11,kw*.58))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='middle';cx.fillText(noteNames[n%12],barX+barW/2,y0+barH/2,Math.max(10,barW+4))}
+   cx.fillStyle='#fff';cx.font=`700 ${Math.max(8,Math.min(11,kw*.58))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='middle';if(cfg.names)cx.fillText(noteNames[n%12],barX+barW/2,y0+barH/2,Math.max(10,barW+4))}
   syncMedia();if(playing&&t>songEnd()+1){stop();pos=0}}
  for(const b of[0,1])for(let n=21;n<=108;n++){const k=keys[n];if(k.b!==b)continue;
   const active=on.has(n),keyH=b?kh*.62:kh,keyW=b?kw*.52:kw-2.4,keyX=k.x*kw+(k.w*kw-keyW)/2;
   cx.fillStyle=active?activeKeyColor(n):b?'#232020':'#f3efe8';cx.fillRect(keyX,fh,keyW,keyH);
-  if(b&&kw<13)continue;cx.fillStyle=active?'#161515':b?'#f3efe8':'#161515';cx.font=`700 ${Math.max(8,Math.min(b?11:14,kw*(b ? 0.62 : 0.86)))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='bottom';cx.fillText(noteNames[n%12],keyX+keyW/2,fh+keyH-2,Math.max(b?10:keyW-1,keyW-1))}
+  if(!cfg.keyNames||b&&kw<13)continue;cx.fillStyle=active?'#161515':b?'#f3efe8':'#161515';cx.font=`700 ${Math.max(8,Math.min(b?11:14,kw*(b ? 0.62 : 0.86)))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='bottom';cx.fillText(noteNames[n%12],keyX+keyW/2,fh+keyH-2,Math.max(b?10:keyW-1,keyW-1))}
  requestAnimationFrame(draw)}
 let last=null;try{last=localStorage.getItem(LAST)}catch(e){}
 status('Ready ('+VER+')'+(last?'. Last conversion stopped at: '+last+'. Convert the same video to resume.':''));render();draw();
