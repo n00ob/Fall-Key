@@ -85,6 +85,7 @@ canvas{flex:1;width:100%;min-height:0;border-radius:12px;background:#0c0b0b;touc
 <main>
 <div class="player-top"><button id="back" type="button">‹ Songs</button><span id="title"></span></div>
 <div class="bar"><label>Speed <select id="spd"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option></select></label>
+<label>Hand <select id="hand"><option value="b">Both</option><option value="l">Left</option><option value="r">Right</option></select></label>
 <button id="restart">Restart</button><button id="play">Play</button>
 <button class="toggle" id="vsnd" aria-pressed="false">Video sound</button><button class="toggle" id="psnd" aria-pressed="true">Piano sound</button><button class="toggle" id="along" aria-pressed="false">Play along</button><button id="gear" type="button">Settings</button></div>
 <p class="note-guide"><span class="rotate-hint">Rotate your phone sideways for a wider piano. </span>Key names: C/B#, C#, D, D#, E, F/E#, F#, G, G#, A, A#, B.<br>Tap to play/pause; drag down to go forward, up to go back.</p>
@@ -94,7 +95,7 @@ canvas{flex:1;width:100%;min-height:0;border-radius:12px;background:#0c0b0b;touc
 </main>
 </section>
 <script type="module">
-const VER='v30';
+const VER='v33';
 (()=>{const ua=navigator.userAgent,el=id=>document.getElementById(id);
  if(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches)return;
  const ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -133,7 +134,7 @@ function runWorker(samples,state){return new Promise((res,rej)=>{
  w.onmessage=e=>{const d=e.data;if(d.error)end(rej,new Error(d.error));else if(Object.prototype.hasOwnProperty.call(d,'state'))end(res,{state:d.state});else if(Object.prototype.hasOwnProperty.call(d,'notes'))end(res,{notes:d.notes});else{setProg(d.m,d.f);mark(d.m)}};
  w.onerror=e=>{e.preventDefault();end(rej,new Error(e.message||'The background converter could not start'))};
  w.postMessage({samples,state},[samples.buffer])})}
-const PART='fallkey-part';
+const PART='fallkey-part2';
 async function transcribe(samples){let state=null;
  try{const s=JSON.parse(localStorage.getItem(PART));if(s&&s.len===samples.length)state=s.state}catch(e){}
  for(;;){const result=await runWorker(samples.slice(),state);
@@ -161,7 +162,7 @@ async function convert(file){
  }catch(e){mark();console.error(e);status('');showErr((e.message||e)+'. Try a shorter clip or an audio file.')}
  finally{lock?.release().catch(()=>{});btn.disabled=$('file').disabled=false;btn.textContent='Convert'}}
 function remove(id){db('readwrite',s=>s.delete(id)).catch(()=>{});if(mediaId===id){mediaId=null;setMedia(null)}songs=songs.filter(s=>s.id!==id);save();if(cur&&cur.id===id){stop();cur=null;$('title').textContent='Pick a song from the library'}render()}
-function pick(s){loadMedia(s.id);stop();if(!cur||cur.id!==s.id)pos=0;cur=s;$('title').textContent=s.name;$('homeView').hidden=true;$('songView').hidden=false;render()}
+function pick(s){assignHands(s.notes);loadMedia(s.id);stop();if(!cur||cur.id!==s.id)pos=0;cur=s;$('title').textContent=s.name;$('homeView').hidden=true;$('songView').hidden=false;render()}
 function backToLibrary(){alongOff();stop();$('songView').hidden=true;$('homeView').hidden=false}
 $('back').onclick=backToLibrary;
 function acceptSelectedFile(){const f=$('file').files&&$('file').files[0];if(!f||f===chosen)return;$('err').classList.remove('on');setChosen(f);status('Selected '+f.name+'. Tap Convert to start.')}
@@ -227,9 +228,7 @@ function play(){if(!cur)return;actx=actx||new (window.AudioContext||window.webki
  if(along)buildGroups(pos);
  const st=pos,base=actx.currentTime+.05,r=spd();
  for(const[n,t,raw,v]of sound.piano&&!along?cur.notes:[]){const d=Math.max(raw,cfg.min);if(raw<cfg.hide||t+d<st)continue;const s=Math.max(0,(t-st)/r)+base,e=s+Math.max(.08,d/r);
-  const o=actx.createOscillator(),g=actx.createGain();o.type='triangle';o.frequency.value=440*Math.pow(2,(n-69)/12);
-  g.gain.setValueAtTime(0,s);g.gain.linearRampToValueAtTime(v*.6,s+.01);g.gain.exponentialRampToValueAtTime(.001,e+.15);
-  o.connect(g).connect(master);o.start(s);o.stop(e+.2)}
+  tone(n,v,s,e)}
  t0=performance.now()-st/r*1000;playing=true;$('play').textContent='Pause';startMedia()}
 function stop(){if(playing)pos=now();playing=false;media.pause();if(master){master.disconnect();master=null}$('play').textContent='Play'}
 $('play').onclick=()=>playing?stop():play();
@@ -247,12 +246,30 @@ for(const type of['pointercancel','lostpointercapture'])pianoCanvas.addEventList
 $('restart').onclick=()=>{const p=playing;stop();pos=0;if(p)play()};
 $('spd').onchange=()=>{if(playing){stop();play()}};
 const noteNames=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
-const noteColor=n=>PAL[cfg.colors][blk(n)?1:0],activeKeyColor=noteColor;
+const noteColor=(n,h)=>(h?PAL[cfg.colors]:['#5a9bd6','#3a74ad'])[blk(n)?1:0];
 const blk=n=>[1,3,6,8,10].includes(n%12),keys={};let wi=0;
 for(let n=21;n<=108;n++){if(blk(n))keys[n]={x:wi-.3,w:.6,b:1};else{keys[n]={x:wi,w:1,b:0};wi++}}
 const cv=$('cv'),cx=cv.getContext('2d');
+// Hands are guessed from the notes: 0 = left, 1 = right
+const hands=new WeakMap(),mine=h=>$('hand').value==='b'||h===($('hand').value==='r'?1:0);let oi=0;
+function assignHands(notes){const groups=[];for(const x of notes){const g=groups[groups.length-1];if(g&&x[1]-g[0][1]<.05)g.push(x);else groups.push([x])}
+ // keep the 8 cheapest ways of playing everything so far
+ let beam=[{c:0,h:[{p:48,t:-9,held:[]},{p:72,t:-9,held:[]}],path:null}];
+ for(const g of groups){const t=g[0][1],ns=[...g].sort((a,b)=>a[0]-b[0]),next=[];
+  for(const st of beam)for(let k=0;k<=ns.length;k++){let c=st.c;
+   const h=[ns.slice(0,k),ns.slice(k)].map((part,i)=>{const o=st.h[i];if(!part.length)return o;
+    const ps=part.map(x=>x[0]),m=ps.reduce((a,b)=>a+b)/ps.length,span=ps[ps.length-1]-ps[0],held=o.held.filter(x=>x[1]>t+.1),all=ps.concat(held.map(x=>x[0]));
+    c+=Math.abs(m-o.p)*(.05+.1/(t-o.t+.2))+Math.max(0,span-12)*2+(span>16?20:0)+(part.length>5?20:0);
+    c+=Math.max(0,Math.max(...all)-Math.min(...all)-14)*.3+Math.max(0,i?60-m:m-60)*.15;
+    return{p:m,t,held:held.concat(part.map(x=>[x[0],t+x[2]]))}});
+   c+=Math.max(0,h[0].p-h[1].p+2)*.3;next.push({c,h,path:{ns,k,prev:st.path}})}
+  beam=next.sort((a,b)=>a.c-b.c).slice(0,8)}
+ for(let q=beam[0].path;q;q=q.prev)q.ns.forEach((x,i)=>hands.set(x,i<q.k?0:1))}
+function tone(n,v,s,e){const o=actx.createOscillator(),g=actx.createGain();o.type='triangle';o.frequency.value=440*Math.pow(2,(n-69)/12);
+ g.gain.setValueAtTime(0,s);g.gain.linearRampToValueAtTime(v*.6,s+.01);g.gain.exponentialRampToValueAtTime(.001,e+.15);o.connect(g).connect(master);o.start(s);o.stop(e+.2)}
+$('hand').onchange=()=>restartPlayback(()=>{});
 // Play along: the song waits at each note or chord until the microphone hears it
-let along=false,mic=null,src=null,ana=null,sink=null,spec=null,hist=[],groups=[],gi=0,blocked={};
+let along=false,mic=null,src=null,ana=null,sink=null,spec=null,hist=[],groups=[],gi=0,pend=null,quiet=0,strikes=[],lastHeard='';
 const got=new Set();
 function alongOff(){if(!along)return;stop();along=false;mic.getTracks().forEach(t=>t.stop());src.disconnect();ana.disconnect();sink.disconnect();mic=src=ana=sink=null;$('along').setAttribute('aria-pressed',false);note('')}
 $('along').onclick=async()=>{const btn=$('along');
@@ -269,24 +286,45 @@ $('along').onclick=async()=>{const btn=$('along');
  src=actx.createMediaStreamSource(mic);sink=actx.createGain();sink.gain.value=0;src.connect(ana).connect(sink).connect(actx.destination);
  mic.getTracks()[0].onended=alongOff;along=true;btn.setAttribute('aria-pressed',true);note('Listening. Play the highlighted keys.');play()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)alongOff()});
-function buildGroups(from){groups=[];for(const[n,t,raw]of cur.notes){if(raw<cfg.hide||n<21||n>108)continue;const g=groups[groups.length-1];if(g&&t-g.t<.05)g.p.add(n);else groups.push({t,p:new Set([n])})}
- gi=groups.findIndex(g=>g.t>=from-.06);if(gi<0)gi=groups.length;got.clear();hist=[];blocked={}}
-function peak(d,f){const hz=actx.sampleRate/ana.fftSize;let k=Math.max(1,Math.floor(f*.975/hz));for(let i=k+1;i<=Math.ceil(f*1.025/hz);i++)if(d[i]>d[k])k=i;return k}
-// loudness of a clear spectral peak at f, or -200 if there is none
-function level(d,f){const hz=actx.sampleRate/ana.fftSize,k=peak(d,f);if(d[k]<d[k-1]||d[k]<d[k+1])return -200;
- let sum=0,c=0;for(let i=Math.floor(f*.89/hz);i<=Math.ceil(f*1.12/hz);i++){sum+=d[i];c++}
- return d[k]-sum/c>8?d[k]:-200}
-function listen(t){const g=groups[gi];if(!g||t<g.t-.25)return;
- ana.getFloatFrequencyData(spec);const ms=performance.now();let top=-200;for(let i=8;i<spec.length;i++)if(spec[i]>top)top=spec[i];
- hist.push({ms,d:spec.slice()});while(hist[0].ms<ms-350)hist.shift();
- for(const n of g.p){if(got.has(n))continue;const f=440*Math.pow(2,(n-69)/12);
-  for(const h of n<36?[3,4,5]:n<55?[2,3,1]:[1]){const l=level(spec,f*h);if(l<-80||l<top-35)continue;
-   // must have just got louder, so a note still ringing does not count twice
-   if(hist.some(x=>x.ms>=(blocked[n]||0)&&l-x.d[peak(x.d,f*h)]>6)){got.add(n);break}}}
- const need=g.p.size<3?g.p.size:Math.ceil(g.p.size*2/3);
- if(got.size>=need){for(const n of g.p)for(const k of[0,12,19,24])blocked[n+k]=ms+180;got.clear();gi++}}
+function buildGroups(from){groups=[];for(const x of cur.notes){const[n,t,raw]=x;if(raw<cfg.hide||n<21||n>108||!mine(hands.get(x)))continue;const g=groups[groups.length-1];if(g&&t-g.t<.05)g.p.add(n);else groups.push({t,p:new Set([n])})}
+ gi=groups.findIndex(g=>g.t>=from-.06);if(gi<0)gi=groups.length;hist=[];pend=null;quiet=0;strikes=[];lastHeard='';got.clear();
+ oi=cur.notes.findIndex(x=>x[1]>=from-.06);if(oi<0)oi=cur.notes.length}
+const keyName=n=>noteNames[n%12]+(Math.floor(n/12)-1);
+// name the notes in a spectrum, strongest first, removing each one's overtones before the next
+function pitches(d,hz){const out=[];let first=0;
+ const range=f=>[Math.max(1,Math.floor(f*.975/hz)),Math.min(d.length-2,Math.ceil(f*1.025/hz))];
+ const amp=f=>{const[a,b]=range(f);let m=0;for(let i=a;i<=b;i++)if(d[i]>m&&d[i]>=d[i-1]&&d[i]>=d[i+1])m=d[i];return m};
+ while(out.length<6){let best=0,bs=0;
+  for(let n=21;n<=108;n++){const f=440*Math.pow(2,(n-69)/12),a=[];let sc=0;
+   for(let h=1;h<=8&&f*h<4900;h++){a.push(amp(f*h));sc+=a[h-1]/(.7+.3*h)}
+   const own=n>=48?a[0]:Math.max(a[0],a[2]||0,a[4]||0);
+   if(own>Math.max(...a)*.12&&sc>bs){bs=sc;best=n}}
+  if(!best||bs<first*.35)break;first=first||bs;out.push(best);
+  const f=440*Math.pow(2,(best-69)/12);for(let h=1;h<=8&&f*h<4900;h++){const[a,b]=range(f*h);d.fill(0,a-1,b+2)}}
+ return out}
+// when the sound jumps, look only at what got louder, so ringing notes are ignored
+function hear(){ana.getFloatFrequencyData(spec);const ms=performance.now(),hz=actx.sampleRate/ana.fftSize,len=Math.ceil(5000/hz),mag=new Float32Array(len);
+ for(let i=0;i<len;i++)mag[i]=Math.pow(10,Math.max(-100,spec[i])/20);
+ hist.push({ms,mag});while(hist[0].ms<ms-250)hist.shift();
+ if(!pend){let old=null;for(const x of hist)if(x.ms<=ms-90)old=x;
+  if(!old||ms<quiet)return;let up=0,was=0,top=0;
+  for(let i=8;i<len;i++){const d=mag[i]-old.mag[i];if(d>0){up+=d;if(d>top)top=d}was+=old.mag[i]}
+  if(top>4e-4&&up>.3*was)pend={ms,old:old.mag}}
+ else if(ms>=pend.ms+130){const notes=pitches(mag.map((v,i)=>Math.max(0,v-pend.old[i])),hz);
+  if(notes.length)strikes.push({ms,notes});quiet=pend.ms+170;pend=null}}
+function listen(t){hear();const ms=performance.now();strikes=strikes.filter(x=>ms-x.ms<1200);
+ const g=groups[gi];if(!g||t<g.t-1)return;
+ while(strikes.length){const{notes}=strikes.shift(),lead=notes[0];
+  // the loudest new note has to be one the song wants; low notes often sound an octave up
+  if(!(g.p.has(lead)||lead-12<48&&g.p.has(lead-12))){lastHeard=keyName(lead);continue}
+  for(const n of g.p)if(notes.includes(n)||n<48&&notes.includes(n+12)||g.p.has(n-12)&&notes.includes(n-12))got.add(n);
+  const need=g.p.size<3?g.p.size:Math.ceil(g.p.size*2/3);
+  if(got.size>=need){got.clear();lastHeard='';gi++;break}}}
 function follow(){let t=now();if(!along||!playing)return t;listen(t);const g=groups[gi];
- if(g&&t>=g.t){t=g.t;t0=performance.now()-t/spd()*1000;const m='Play: '+[...g.p].filter(n=>!got.has(n)).map(n=>noteNames[n%12]+(Math.floor(n/12)-1)).join(' ');if($('mediaNote').textContent!==m)note(m)}
+ if(g&&t>=g.t){t=g.t;t0=performance.now()-t/spd()*1000;const m='Play: '+[...g.p].filter(n=>!got.has(n)).map(n=>keyName(n)).join(' ')+(lastHeard?' (heard '+lastHeard+')':'');if($('mediaNote').textContent!==m)note(m)}
+ // the app plays the other hand
+ for(;oi<cur.notes.length&&cur.notes[oi][1]<=t;oi++){const x=cur.notes[oi],[n,,raw,v]=x;
+  if(sound.piano&&master&&raw>=cfg.hide&&!mine(hands.get(x))){const a=actx.currentTime+.01;tone(n,v,a,a+Math.max(.08,Math.max(raw,cfg.min)/spd()))}}
  return t}
 function draw(){const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
  if(cv.width!==W*dpr||cv.height!==H*dpr){cv.width=W*dpr;cv.height=H*dpr}
@@ -295,16 +333,16 @@ function draw(){const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight
  if(cfg.fit&&cur&&cur.notes.length){const k=cur.notes.map(x=>keys[x[0]]).filter(Boolean);
   lo=Math.min(...k.map(x=>x.x))-1;hi=Math.max(...k.map(x=>x.x+x.w))+1;const extra=Math.max(0,14-(hi-lo))/2;lo=Math.floor(lo-extra);hi=Math.ceil(hi+extra);
   const size=Math.min(52,hi-lo);lo=Math.max(0,Math.min(lo,52-size));hi=lo+size}
- const kw=W/(hi-lo),kh=keyHeight(H),fh=H-kh,win=span(),t=follow(),on=new Set();cx.translate(-lo*kw,0);
- if(cur){for(const[n,s,raw]of cur.notes){if(s>t+win)break;const d=Math.max(raw,cfg.min);if(raw<cfg.hide||s+d<t||!keys[n])continue;
-   const k=keys[n],y1=fh-(s-t)/win*fh,y0=fh-(s+d-t)/win*fh;if(s<=t+(along?.05:0))on.add(n);
+ const kw=W/(hi-lo),kh=keyHeight(H),fh=H-kh,win=span(),t=follow(),on=new Map();cx.translate(-lo*kw,0);
+ if(cur){for(const x of cur.notes){const[n,s,raw]=x,h=hands.get(x);if(s>t+win)break;const d=Math.max(raw,cfg.min);if(raw<cfg.hide||s+d<t||!keys[n])continue;
+   const k=keys[n],y1=fh-(s-t)/win*fh,y0=fh-(s+d-t)/win*fh;if(s<=t+(along?.05:0))on.set(n,h);
    const barW=Math.max(3,(k.w*kw-2)*0.82*cfg.width/100),barH=Math.max(14,y1-y0),barX=(k.x+k.w/2)*kw-barW/2;
-   cx.fillStyle=noteColor(n);cx.fillRect(barX,y0,barW,barH);
-   cx.fillStyle='#fff';cx.font=`700 ${Math.max(8,Math.min(11,kw*.58))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='middle';if(cfg.names)cx.fillText(noteNames[n%12],barX+barW/2,y0+barH/2,Math.max(10,barW+4))}
+   cx.globalAlpha=mine(h)?1:.3;cx.fillStyle=noteColor(n,h);cx.fillRect(barX,y0,barW,barH);
+   cx.fillStyle='#fff';cx.font=`700 ${Math.max(8,Math.min(11,kw*.58))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='middle';if(cfg.names)cx.fillText(noteNames[n%12],barX+barW/2,y0+barH/2,Math.max(10,barW+4));cx.globalAlpha=1}
   syncMedia();if(playing&&t>songEnd()+1){stop();pos=0}}
  for(const b of[0,1])for(let n=21;n<=108;n++){const k=keys[n];if(k.b!==b)continue;
   const active=on.has(n),keyH=b?kh*.62:kh,keyW=b?kw*.52:kw-2.4,keyX=k.x*kw+(k.w*kw-keyW)/2;
-  cx.fillStyle=active?activeKeyColor(n):b?'#232020':'#f3efe8';cx.fillRect(keyX,fh,keyW,keyH);
+  cx.fillStyle=active?noteColor(n,on.get(n)):b?'#232020':'#f3efe8';cx.fillRect(keyX,fh,keyW,keyH);
   if(!cfg.keyNames||b&&kw<13)continue;cx.fillStyle=active?'#161515':b?'#f3efe8':'#161515';cx.font=`700 ${Math.max(8,Math.min(b?11:14,kw*(b ? 0.62 : 0.86)))}px -apple-system,system-ui,sans-serif`;cx.textAlign='center';cx.textBaseline='bottom';cx.fillText(noteNames[n%12],keyX+keyW/2,fh+keyH-2,Math.max(b?10:keyW-1,keyW-1))}
  requestAnimationFrame(draw)}
 let last=null;try{last=localStorage.getItem(LAST)}catch(e){}
